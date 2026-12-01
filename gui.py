@@ -322,9 +322,9 @@ class MainWindow(QWidget):
                 if state["ready"] and state["remaining"] > 0:
                     estimate += " (оценка уточняется)"
                 self.stage_message = (
-                    f"Распознавание… обработано аудио: "
+                    f"Распознавание… {estimate}. Обработано аудио:  "
                     f"{format_duration(state['processed_audio_sec'])} из "
-                    f"{format_duration(state['total_audio_sec'])}. {estimate}.")
+                    f"{format_duration(state['total_audio_sec'])}.")
                 self.status.setText(self.stage_message)
             return
         if kind not in ("source", "inference_progress"):
