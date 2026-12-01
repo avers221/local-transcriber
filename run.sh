@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # run.sh — launch the GUI (gui.py) on Linux/macOS using the .venv
 # created by install.sh. Takes no arguments.
-# Re-run install.sh to update hf-xet and the version-bounded Hub progress adapter.
 
 set -u
 cd "$(dirname "$0")" || exit 1

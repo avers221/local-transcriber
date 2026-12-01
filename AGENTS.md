@@ -1,172 +1,89 @@
-# AGENTS.md — contributor/agent guide for this project
+# AGENTS.md
 
-Read this before changing anything. All facts below describe the code in this
-repository as it is; they were verified by live runs, not by assumption.
+Заметки по репозиторию. Всё, что ниже, проверялось запусками, а не вычитывалось
+из документации модели.
 
-## What this project is
+## Что это
 
-A local (offline) speech-to-text tool that transcribes audio and video files
-into timestamped JSON and readable Markdown. Target use case: transcribing
-lesson/lecture recordings so the output can later be fed to an LLM for
-summaries and quiz questions (that LLM stage is a separate future task and is
-out of scope here).
+Офлайн-транскрибация аудио и видео в JSON + Markdown. Основной сценарий —
+лекции, чтобы потом отдать текст в LLM (этот этап сюда не входит).
 
-Entry points, one kernel:
+- `stt.py` — распознавание и CLI. Здесь вся логика.
+- `gui.py` — PyQt6, тонкая обёртка. Запускает `python stt.py <файл> --events`
+  как `QProcess` и читает события. Модель не импортирует и не должна.
+- `reporting.py` — `Reporter`, JSON Lines, ETA, разбор потока.
+- `model_download.py` — загрузка файлов модели.
+- `install.sh` / `install.bat` — создают `.venv`, выбирают сборку PyTorch
+  (CUDA-колёса с `download.pytorch.org`, если есть NVIDIA; CPU в остальных
+  случаях; `--cpu` / `--cuda` форсируют), ставят оба requirements и проверяют
+  импорты и ffmpeg. `run.sh` / `run.bat` просто запускают GUI. Держать все
+  четыре скрипта согласованными с README.
+- `example/lecture_example.wav` и `example/expected/` — эталонный прогон.
+  Текст расшифровки после изменений должен совпадать.
 
-- `stt.py` — the kernel and CLI. All transcription logic lives here.
-- `gui.py` — a PyQt6 thin client. It never imports the model; it runs
-  `python stt.py <file> --language <lang>` as a child `QProcess` and parses
-  its stdout. Keep this separation: the kernel must stay usable headless, the
-  GUI must stay a wrapper, not a second implementation.
-- `install.sh` / `run.sh` (Linux, macOS) and `install.bat` / `run.bat`
-  (Windows) — end-user setup and GUI launcher scripts. install.* creates a
-  `.venv` next to itself, auto-picks the PyTorch build (CUDA wheels from
-  `download.pytorch.org/whl/cu126` when an NVIDIA GPU is detected, CPU wheels
-  otherwise; macOS is always CPU; `--cpu` / `--cuda` force a choice), then
-  installs BOTH `requirements.txt` and `requirements-gui.txt` and verifies
-  that imports work and ffmpeg is on PATH. run.* just launches
-  `.venv/.../python gui.py` with a friendly message when `.venv` is missing.
-  Same convention as the code: comments English, printed messages Russian.
-  Keep the four scripts in sync with each other and with the README install
-  section — any change to the wheel index, the Python minimum, or the
-  requirements files must be reflected in all of them. `install.sh` was
-  verified end-to-end on Linux (CPU path); the .bat files are reviewed
-  but not executed in CI — test them on a real Windows machine.
+## Распознавание
 
-## Architecture and verified behavior
+Модель берётся через `transformers.AutoModel.from_pretrained(
+"ai-sage/GigaAM-Multilingual-v2", trust_remote_code=True)`. Ревизия и семь
+нужных файлов закреплены в `model_download.py`; модель потом строится с
+`local_files_only=True`, сеть к этому моменту не нужна.
 
-### Recognition path (stt.py)
+Длинные записи — `transcribe_longform`: VAD и нарезка на куски до 30 секунд
+внутри модели, батчами. Своего чанкинга в репозитории нет и не нужно.
+Токен HF и pyannote не требуются, путь проверен анонимно.
 
-- The ASR model is loaded with `transformers.AutoModel.from_pretrained(
-  "ai-sage/GigaAM-Multilingual-v2", trust_remote_code=True)`.
-- `model_download.py` pins the verified model/code revision and seven required
-  assets. Missing files are downloaded before offline model construction.
-  Its scoped Hub 0.36 tqdm adapter reports real HTTP/Xet byte updates; keep
-  the dependency bound and tests in sync when upgrading the Hub.
-- Long recordings are handled by the model's built-in `transcribe_longform`
-  call. It performs VAD segmentation internally (its own VAD weights ship in
-  the model repository), splits audio into chunks of up to 30 seconds, and
-  transcribes them in batches. There is no manual chunking code in this repo
-  and none is needed.
-- No Hugging Face token, registration, or `pyannote` is required. Do not add
-  `pyannote`, HF-token handling, or external VAD code — the current path was
-  verified to work anonymously.
-- The model returns two text "heads": `e2e` (formatted: punctuation, capital
-  letters) and `raw` (unpunctuated). Both are stored per segment (`text`,
-  `raw_text`).
-- Optional per-word timestamps (`--words`) are supported by the model; the CLI
-  maps them into a `words` array per segment.
-- Device selection: `--device auto|cpu|cuda`; `auto` picks CUDA when
-  `torch.cuda.is_available()` else CPU. FP16 encoder is enabled only on GPU.
-- Audio preparation (resampling to 16 kHz mono) is done inside the model's
-  `load_audio` via ffmpeg subprocess. Any container/format that ffmpeg can
-  decode is accepted, video included (audio track only).
+Голов две: `e2e` (с пунктуацией) и `raw` (без). Обе пишутся в сегмент как
+`text` и `raw_text`. `--words` добавляет по словам. Устройство: `--device
+auto|cpu|cuda`; fp16 включается только на GPU.
 
-### Output layout (important, do not break)
+Аудио к 16 кГц mono приводит `load_audio` модели через ffmpeg, поэтому
+принимается всё, что ffmpeg читает, включая видео (звуковая дорожка).
 
-Results never sit next to the source file directly. For an input
-`lecture.mp4`, the tool creates a sibling directory:
+## Выход
 
-```
-lecture.mp4.stt/
-  lecture.mp4.json    # primary, machine-readable, feeds the future LLM stage
-  lecture.mp4.md      # human-readable: paragraphs of ~2 min with [HH:MM:SS]
-```
+Для `lecture.mp4` рядом появляется каталог `lecture.mp4.stt/`, внутри
+`lecture.mp4.json` и `lecture.mp4.md`. Каталог с суффиксом, потому что
+каталог не может называться так же, как файл. Расширение в имени файла
+оставлено, чтобы результат оставался понятным после копирования.
+`sanitize_name()` чинит имена для Windows: зарезервированные имена, точка или
+пробел в конце, длина. Не выбрасывать.
 
-Rationale (verified by live tests):
+`schema_version` — `1.0`. Верхний уровень: служебное (`schema_version`,
+`created`), `source`, `processing`, `segments`. Если менять структуру
+сегментов, поднимать версию: JSON читает будущий этап с LLM.
 
-- A directory cannot have the exact same name as the source file on the same
-  filesystem — hence the `.stt` suffix on the directory.
-- Files keep the source's extension in their name (`lecture.mp4.json`) so
-  they stay self-describing when copied elsewhere.
-- Same stem with different extensions (`lecture.mp4` vs `lecture.mkv`) gets
-  separate directories — no collisions, verified.
+## GUI
 
-`sanitize_name()` handles Windows edge cases: reserved device names
-(`CON`, `NUL`, `COM1`, …), trailing dots/spaces, and overly long names
-(>180 bytes). Do not remove this "just because it passes on Linux".
+События — JSON Lines с `"v": 1` в stdout, посторонний вывод и трейсбеки в
+stderr. Список событий: `stage`, `source`, `device`, `download_progress`,
+`log`, `warning`, `error`, `inference_total`, `inference_progress`,
+`completed`. CLI-текст GUI не парсит, это было и ушло.
 
-### JSON schema
+Отмена убивает процесс целиком (заодно освобождается память GPU). Частичный
+результат не сохраняется — ограничение, не баг. При отмене код возврата
+ненулевой, и диалог ошибки показывать нельзя.
 
-`schema_version` is currently `"1.0"`. Top-level blocks: service info
-(`schema_version`, `created`), `source` (name, duration), `processing`
-(model, language, device, segmentation), `segments` (start, end, text,
-optional raw_text, optional words). If you change the segment structure,
-bump `schema_version` — downstream consumers (the LLM stage) depend on it.
+До конца VAD прогресса нет. `stt.py` на время работы подменяет
+`_segment_audio_file` и `_decode` модели и считает `inference_total` /
+`inference_progress` по завершённым батчам. Процент — по длительности уже
+обработанной речи, ETA — по скользящему окну реального времени на
+аудиосекунду. Никаких фиксированных коэффициентов CPU/GPU. Скачивание
+считается отдельно, по байтам текущего файла.
 
-### GUI (gui.py)
+## Тесты
 
-- Runs `stt.py` as a `QProcess`; UI stays responsive, and Cancel can hard-kill
-  the child (this also frees GPU memory cleanly). Partial results are not
-  preserved on cancel — this is a known, documented limitation, not a bug.
-- Before VAD returns, inference progress is indeterminate. `stt.py` temporarily
-  instruments the pinned model's `_segment_audio_file` and per-batch `_decode` to emit
-  `inference_total` and `inference_progress` events per completed batch. GUI ETA
-  progress percent uses processed speech duration / total detected speech duration;
-  ETA uses a rolling window of observed wall-time / processed-audio throughput,
-  seeded with actual elapsed time on the first completed batch;
-  never use fixed CPU/GPU speed factors. Byte-based download progress is separate.
-  Successful process completion sets the final bar to 100%.
-- `cancelled` flag: a user-cancelled run exits with a nonzero code; the GUI
-  must not show the error dialog in that case (this was a real bug once).
-- GUI consumes `--events`: versioned JSON Lines (`v: 1`) on stdout.
-  Events include `stage`, `source`, `device`, `download_progress`, `log`, `warning`, `error`,
-  and `completed` (with separate JSON/Markdown paths). Third-party output
-  and tracebacks go to stderr. CLI text is no longer a GUI protocol.
-- Download percentages describe the current file only. Technical stderr is
-  retained in the expandable details panel and error-dialog tail; known
-  nonfatal Hub warnings are explained once in the main log.
-- While running, everything is disabled except Cancel.
+`python -m unittest discover tests` (GUI-тесты идут headless:
+`QT_QPA_PLATFORM=offscreen`, в `test_gui.py` это выставлено). `QMessageBox`
+в offscreen висит навсегда, поэтому тесты не должны доходить до путей с
+диалогами.
 
-## Conventions
+## Окружение
 
-- Code comments and docstrings are in English. User-facing strings — CLI
-  stdout messages, GUI labels, dialog texts — are in Russian on purpose
-  (the tool's audience is Russian-speaking).
-- The kernel prints Russian messages for interactive CLI use. GUI and future
-  wrappers should consume the versioned `--events` protocol, not parse text.
-- CLI flags: `--language` (default `ru`), `--device`, `--words`,
-  `--group-sec` (Markdown paragraph length, default 120 s), `--no-raw`, `--events`.
-- `requirements.txt` (kernel) vs `requirements-gui.txt` (adds PyQt6). Install
-  torch separately — CUDA builds come from the pytorch wheel index, CPU builds
-  from PyPI. Keep kernel dependencies minimal; do not add heavyweight
-  packages into the kernel.
+Python 3.10+, ffmpeg и ffprobe в PATH, ~1,6 ГБ под веса (кэш HF), ~6 ГБ
+свободной RAM для CPU. GPU опционально.
 
-## Deliberate non-features (do not add unless asked)
+## Чего здесь сознательно нет
 
-- Resume/checkpointing of interrupted runs.
-- Batch/queue processing, background service, HTTP API, web UI.
-- Diarization, multiple simultaneous models.
-- Config file/TOML — flags only.
-
-The codebase is intentionally small. Complexity has a cost here; each of the
-items above was consciously deferred. If a task seems to require one of them,
-flag it in discussion instead of silently implementing it.
-
-## Testing without real recordings
-
-- `example/lecture_example.wav` is a checked-in test recording; the sibling
-  `example/lecture_example.wav.stt/` holds the verified reference output
-  (JSON + MD). A correct run must reproduce the same transcript text.
-- Synthetic speech for new tests can be produced with e.g. `espeak-ng -v ru`.
-- GUI tests can run headless: `QT_QPA_PLATFORM=offscreen`. Note
-  `QMessageBox` calls block forever in offscreen mode — smoke tests must
-  avoid paths that open dialogs, or the dialog-bearing paths must be
-  reachable only through real user interaction.
-
-## Environment requirements
-
-Python 3.10+ (3.11/3.12 recommended), ffmpeg + ffprobe on PATH, ~1.6 GB of
-disk for model weights (cached in the HF cache after first download),
-~6 GB free RAM for CPU inference. GPU is optional (NVIDIA, CUDA torch
-builds); the tool falls back to CPU automatically.
-
-## Definition of done for changes
-
-1. `python stt.py example/lecture_example.wav` still reproduces the
-   reference transcript.
-2. `python -m py_compile stt.py gui.py` passes.
-3. Any event-protocol change is paired with the GUI consumer update.
-4. Output layout and JSON schema are unchanged (or `schema_version` bumped
-   and README updated).
-5. README.md is updated together with the behavior it describes.
+Возобновления прерванных прогонов, пакетной обработки, сервиса и HTTP API,
+диаризации, нескольких моделей, конфигов. Всё это обсуждалось и отложено;
+если задача упирается в один из пунктов — лучше сказать, чем добавить молча.

@@ -10,11 +10,7 @@ rem The PyTorch build is chosen automatically:
 rem   CUDA if an NVIDIA GPU is present, CPU otherwise.
 rem Overrides:  install.bat --cpu    install.bat --cuda
 rem
-rem Comments are in English; messages printed to the user are in Russian
-rem on purpose (the tool's audience is Russian-speaking).
 rem Safe to re-run: finished steps are skipped or repeated idempotently.
-rem NOTE on style: no "if cond cmd & cmd" chains - in cmd the part after "&"
-rem runs unconditionally, which silently breaks conditional gotos.
 
 chcp 65001 >nul
 setlocal EnableExtensions

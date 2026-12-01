@@ -2,43 +2,12 @@
 __pycache__/
 *.py[cod]
 .venv/
-venv/
-env/
-ENV/
 
-# Build and packaging artifacts
-build/
-dist/
-*.egg-info/
-.eggs/
-
-# Test, lint, and coverage caches
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.tox/
-.nox/
-.coverage
-.coverage.*
-htmlcov/
-coverage.xml
-
-# Local environment variables (keep shareable templates)
-.env
-.env.*
-!.env.example
-!.env.sample
-
-# Generated transcripts; retain the verified reference output
+# Generated transcripts; example/expected/ holds the reference output
 *.stt/
-!/example/lecture_example.stt/
 
-# Local editor and operating system files
+# Local editor and OS files
 .idea/
 .vscode/
-*.swp
-*.swo
-*~
 .DS_Store
 Thumbs.db
-Desktop.ini

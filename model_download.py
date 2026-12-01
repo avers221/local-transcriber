@@ -1,8 +1,8 @@
-"""Download only the pinned inference assets, reporting real transfer bytes.
+"""Download only the pinned inference files and report real transfer bytes.
 
-Hub 0.36 exposes byte callbacks through its download tqdm, not through the
-public hf_hub_download signature. Keep this version-bounded adapter here;
-it covers both HTTP and Xet without replacing their cache/retry logic.
+huggingface-hub 0.36 has no byte callback in hf_hub_download, so the progress
+bar it creates is replaced while downloading. The adapter covers both HTTP and
+Xet, but it leans on internals: check it when the hub version changes.
 """
 
 from contextlib import contextmanager
@@ -13,7 +13,7 @@ import time
 
 MODEL_ID = "ai-sage/GigaAM-Multilingual-v2"
 MODEL_REVISION = "c9d7aee4afe99fcc50064ac3ebab35d7db6fbc36"
-# These are the complete inference assets of the verified revision above.
+# The seven files the model needs at inference time.
 MODEL_FILES = (
     "config.json", "modeling_gigaam.py", "e2e_tokenizer.model",
     "raw_tokenizer.model", "vad_config.json", "vad.safetensors",

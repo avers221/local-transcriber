@@ -1,4 +1,4 @@
-"""Small, dependency-free helpers shared by the CLI and its clients."""
+"""Helpers shared by the CLI and the GUI; no third-party imports."""
 
 import codecs
 import json

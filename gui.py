@@ -1,22 +1,10 @@
 #!/usr/bin/env python3
-"""
-gui.py — PyQt6 front-end for stt.py.
+"""PyQt6 front-end for stt.py.
 
-A thin client: recognition runs in a separate child process
-(`python stt.py <file> --language <lang>`); the GUI only launches it,
-reads its events, shows download progress and elapsed time, and opens results.
-
-Run:
-  python gui.py
-
-Flow:
-  1. file picker; 2. language; 3. "Распознать" -> progress bar
-   (byte-based for downloads, indeterminate for inference) and process log;
-  4. "Отмена" kills the child process; 5. on completion — buttons to
-  open the JSON / Markdown / result folder.
-
-The child uses versioned JSON Lines events; stderr contains diagnostics.
-The UI itself is in Russian on purpose.
+Recognition runs in a child process (`python stt.py <file> --events`): this
+window only starts it, reads JSON Lines from stdout and shows progress.
+Cancel kills the child; a completed run opens the JSON/Markdown in the
+system's default applications.
 """
 
 import json
@@ -70,7 +58,6 @@ class MainWindow(QWidget):
         self.last_download_log_at = 0.0
         self.last_download_file = ""
 
-        # --- file picker row ------------------------------------------------
         self.file_edit = QLineEdit()
         self.file_edit.setPlaceholderText("Путь к аудио- или видеофайлу…")
         self.browse_btn = QPushButton("Обзор…")
@@ -80,7 +67,6 @@ class MainWindow(QWidget):
         file_row.addWidget(self.file_edit, stretch=1)
         file_row.addWidget(self.browse_btn)
 
-        # --- language and start/stop buttons --------------------------------
         self.lang_combo = QComboBox()
         for code, label in (("ru", "Русский"), ("en", "Английский"),
                             ("auto", "Определить автоматически")):
@@ -98,19 +84,17 @@ class MainWindow(QWidget):
         ctrl_row.addWidget(self.start_btn)
         ctrl_row.addWidget(self.cancel_btn)
 
-        # --- progress bar and status line ----------------------------------
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.progress.setFormat("%p%")
         self.progress.setToolTip(
-            "При скачивании — реальные байты текущего файла. "
-            "При распознавании модель не сообщает прогресс: "
-            "показываются движущийся индикатор и прошедшее время, без оценки остатка.")
+            "Скачивание — по полученным байтам текущего файла. "
+            "Распознавание — по длительности уже обработанной речи; "
+            "процент и остаток уточняются после каждого пакета.")
         self.status = QLabel("Выберите файл и нажмите «Распознать».")
         self.status.setWordWrap(True)
 
-        # --- process log ------------------------------------------------------
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMinimumHeight(120)
@@ -123,7 +107,6 @@ class MainWindow(QWidget):
         self.technical_log.hide()
         self.details_toggle.toggled.connect(self.technical_log.setVisible)
 
-        # --- result buttons ---------------------------------------------------
         self.open_json_btn = QPushButton("Открыть JSON")
         self.open_md_btn = QPushButton("Открыть Markdown")
         self.open_dir_btn = QPushButton("Показать в папке")
@@ -139,7 +122,6 @@ class MainWindow(QWidget):
         result_row.addWidget(self.open_md_btn)
         result_row.addWidget(self.open_dir_btn)
 
-        # --- layout ------------------------------------------------------------
         root = QVBoxLayout(self)
         root.addLayout(file_row)
         root.addLayout(ctrl_row)
@@ -150,12 +132,11 @@ class MainWindow(QWidget):
         root.addWidget(self.technical_log)
         root.addLayout(result_row)
 
-        # progress ticker
         self.timer = QTimer(self)
         self.timer.setInterval(1000)
         self.timer.timeout.connect(self._tick)
 
-    # ---------------------------------------------------------------- picking --
+    # file picking
 
     def pick_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Выбрать файл",
@@ -165,7 +146,7 @@ class MainWindow(QWidget):
             self.status.setText(f"Выбран: {Path(path).name}. "
                                 "Нажмите «Распознать».")
 
-    # ----------------------------------------------------------------- start --
+    # start / cancel
 
     def start(self) -> None:
         raw = self.file_edit.text().strip()
@@ -238,7 +219,7 @@ class MainWindow(QWidget):
         self.status.setText("Отменено. Частичный результат не сохраняется "
                             "(см. README, раздел об ограничениях).")
 
-    # --------------------------------------------------------------- output --
+    # child process output
 
     def _on_stdout(self) -> None:
         if self.proc is None:
@@ -379,7 +360,7 @@ class MainWindow(QWidget):
             self.status.setText(self.status.text() +
                                 " · Новых сообщений от процесса нет; можно отменить.")
 
-    # ------------------------------------------------------------- finishing --
+    # finishing
 
     def _on_finished(self) -> None:
         self._on_stdout()
@@ -433,7 +414,7 @@ class MainWindow(QWidget):
                              "Не удалось запустить stt.py.\n"
                              "Проверьте установку (README, раздел 2).")
 
-    # ---------------------------------------------------------------- common --
+    # common
 
     def _set_running(self, running: bool) -> None:
         self.start_btn.setEnabled(not running)
