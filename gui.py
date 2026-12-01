@@ -296,9 +296,7 @@ class MainWindow(QWidget):
             self.progress.setRange(0, 100)
             self.progress.setFormat("Распознавание: %p%")
             self.progress.setValue(0)
-            self.stage_message = (f"VAD завершён: речевых фрагментов — "
-                                  f"{self.inference_state['total']}. "
-                                  "Начинаем распознавание.")
+            self.stage_message = "Анализ записи завершён. Начинаем распознавание."
             self.status.setText(self.stage_message)
             self._append_log(self.stage_message)
             return
@@ -324,9 +322,9 @@ class MainWindow(QWidget):
                 if state["ready"] and state["remaining"] > 0:
                     estimate += " (оценка уточняется)"
                 self.stage_message = (
-                    f"Распознавание… обработано {state['processed']} из {state['total']} "
-                    f"фрагментов ({format_duration(state['processed_audio_sec'])} "
-                    f"речи из {format_duration(state['total_audio_sec'])}). {estimate}.")
+                    f"Распознавание… обработано аудио: "
+                    f"{format_duration(state['processed_audio_sec'])} из "
+                    f"{format_duration(state['total_audio_sec'])}. {estimate}.")
                 self.status.setText(self.stage_message)
             return
         if kind not in ("source", "inference_progress"):

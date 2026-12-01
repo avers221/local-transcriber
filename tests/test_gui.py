@@ -53,6 +53,8 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(window.progress.maximum(), 100)
         self.assertEqual(window.progress.value(), 50)
         self.assertIn("Осталось примерно 25 с", window.status.text())
+        self.assertNotIn("фрагмент", window.status.text().lower())
+        self.assertNotIn("фрагмент", window.log.toPlainText().lower())
         self.assertNotIn("Ориентировочное время", window.log.toPlainText())
         window.close()
 
