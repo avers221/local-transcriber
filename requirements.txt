@@ -1,7 +1,8 @@
 # Зависимости приложения.
-# PyTorch ставится отдельно скриптом setup.sh: для NVIDIA — сборка cu126,
+# PyTorch ставится отдельно скриптами install.*: для NVIDIA — сборка cu126,
 # без NVIDIA — CPU-сборка. Поэтому здесь torch/torchaudio нет.
 transformers>=4.45,<5
+hf-xet>=1.1,<2
 numpy
 soundfile
 sentencepiece

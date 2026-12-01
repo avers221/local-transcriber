@@ -1,6 +1,7 @@
 @echo off
 rem run.bat - launch the GUI (gui.py) on Windows using the .venv
 rem created by install.bat. Takes no arguments.
+rem Re-run install.bat to update dependencies, including the hf-xet downloader.
 rem Comments are in English; messages printed to the user are in Russian
 rem on purpose (the tool's audience is Russian-speaking).
 

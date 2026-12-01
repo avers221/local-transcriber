@@ -71,7 +71,7 @@ pip install torch torchaudio
 **Шаг 2 — остальные зависимости:**
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-gui.txt
 ```
 
 **Шаг 3 — проверка установки:**
@@ -164,6 +164,17 @@ python stt.py example/lecture_example.wav
 **Markdown** — для чтения и поиска места в записи: текст сгруппирован в абзацы (по умолчанию ~2 минуты), у каждого абзаца метка времени начала.
 
 ## 5. Типичные проблемы
+
+В зависимости явно включён `hf-xet` для скачивания весов из Xet Storage.
+Для обновления существующего окружения повторите `install.bat` / `./install.sh`
+или `python -m pip install -r requirements.txt -r requirements-gui.txt` из `.venv`.
+Если `hf-xet` отсутствует, предупреждение о переходе на HTTP не означает сбой.
+
+Предупреждение о symlink на Windows тоже **не является ошибкой**: загрузка
+продолжается, но кэш может занимать больше места. Можно включить
+[режим разработчика Windows](https://learn.microsoft.com/windows/apps/get-started/enable-your-device-for-development),
+но это не обязательно; запуск от администратора не нужен. GUI поясняет эти
+предупреждения по-русски и сохраняет оригинал в логе, а не скрывает диагностику.
 
 GUI запускает отдельный процесс ядра и получает структурированные события
 этапов через stdout (`--events`, версия протокола `v: 1`). Сокеты и фоновый

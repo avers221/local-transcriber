@@ -94,7 +94,7 @@ if errorlevel 1 goto :pip_fail
 
 rem ---- verify ----------------------------------------------------------------
 echo   Проверяю установку…
-"%VPY%" -c "import torch, transformers, soundfile, sentencepiece, omegaconf, tqdm; from PyQt6 import QtCore; print('   torch', torch.__version__, '— ОК; CUDA доступна:', torch.cuda.is_available())"
+"%VPY%" -c "import torch, transformers, soundfile, sentencepiece, omegaconf, tqdm, hf_xet; from PyQt6 import QtCore; print('   torch', torch.__version__, '— ОК; CUDA доступна:', torch.cuda.is_available())"
 if errorlevel 1 goto :verify_fail
 
 :final

@@ -2,10 +2,17 @@ import unittest
 import io
 import json
 
-from reporting import LineBuffer, Reporter, format_duration
+from reporting import LineBuffer, Reporter, explain_download_warning, format_duration
 
 
 class ReportingTests(unittest.TestCase):
+    def test_known_nonfatal_warnings(self):
+        self.assertIn("не ошибка", explain_download_warning(
+            "huggingface_hub cache-system uses symlinks by default"))
+        self.assertIn("HTTP", explain_download_warning(
+            "Xet Storage is enabled for this repo, but hf_xet is not installed"))
+        self.assertIsNone(explain_download_warning("CUDA out of memory"))
+
     def test_durations(self):
         for seconds, expected in [(-1, "0 с"), (0, "0 с"), (59, "59 с"),
                                   (60, "1 мин 0 с"), (125, "2 мин 5 с"),

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # run.sh — launch the GUI (gui.py) on Linux/macOS using the .venv
 # created by install.sh. Takes no arguments.
+# Re-run install.sh to update dependencies, including the hf-xet downloader.
 
 set -u
 cd "$(dirname "$0")" || exit 1

@@ -24,7 +24,7 @@ import sys
 import time
 from pathlib import Path
 
-from reporting import LineBuffer, format_duration
+from reporting import LineBuffer, explain_download_warning, format_duration
 
 from PyQt6.QtCore import QProcess, QProcessEnvironment, QUrl, QTimer
 from PyQt6.QtGui import QDesktopServices
@@ -58,6 +58,7 @@ class MainWindow(QWidget):
         self.output_lines: list[str] = []
         self.stdout_buffer = LineBuffer()
         self.stderr_buffer = LineBuffer()
+        self.warning_explanations: set[str] = set()
         self.recognize_started = False
         self.elapsed_sec = 0.0
         self.expected_sec: float | None = None
@@ -183,6 +184,7 @@ class MainWindow(QWidget):
         self.output_lines = []
         self.stdout_buffer = LineBuffer()
         self.stderr_buffer = LineBuffer()
+        self.warning_explanations.clear()
         self.cancelled = False
         self.recognize_started = False
         self.elapsed_sec = 0.0
@@ -288,6 +290,10 @@ class MainWindow(QWidget):
     def _consume_stderr(self, data: bytes, final: bool = False) -> None:
         for line in self.stderr_buffer.feed(data, final):
             if line.strip():
+                explanation = explain_download_warning(line)
+                if explanation and explanation not in self.warning_explanations:
+                    self.warning_explanations.add(explanation)
+                    self._append_log(explanation)
                 self._append_log(line)
 
     def _tick(self) -> None:

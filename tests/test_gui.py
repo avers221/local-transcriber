@@ -53,6 +53,14 @@ class GuiTests(unittest.TestCase):
         self.assertIn("Ошибка модели", window.output_lines)
         window.close()
 
+    def test_warning_explanation_is_not_repeated(self):
+        window = MainWindow()
+        line = b"cache-system uses symlinks by default\n"
+        window._consume_stderr(line + line)
+        self.assertEqual(window.log.toPlainText().count("Предупреждение, не ошибка"), 1)
+        self.assertEqual(window.log.toPlainText().count("cache-system"), 2)
+        window.close()
+
 
 if __name__ == "__main__":
     unittest.main()

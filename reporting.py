@@ -5,6 +5,20 @@ import json
 import sys
 
 
+def explain_download_warning(line: str) -> str | None:
+    """Explain known nonfatal Hub warnings without hiding the original."""
+    if "cache-system uses symlinks" in line:
+        return ("Предупреждение, не ошибка: Windows не разрешает символические "
+                "ссылки. Скачивание продолжится, но кэш может занимать больше места. "
+                "При желании включите режим разработчика Windows; запуск "
+                "от администратора не требуется.")
+    if "Xet Storage is enabled" in line and "not installed" in line:
+        return ("Предупреждение, не ошибка: hf-xet отсутствует, скачивание "
+                "продолжится по HTTP. Для установки hf-xet повторите install.bat "
+                "(Windows) или ./install.sh (Linux/macOS).")
+    return None
+
+
 def format_duration(seconds: float) -> str:
     """Format a user-facing duration; machine values remain in seconds."""
     total = max(0, round(seconds))
