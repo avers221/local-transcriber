@@ -11,8 +11,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtTest import QSignalSpy
+from PyQt6.QtCore import QProcess
 from gui import MainWindow
 from reporting import InferenceEta
+from transcription_runner import TranscriptionRunner
 
 
 class GuiTests(unittest.TestCase):
@@ -216,6 +218,64 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             self.assertTrue(finished.wait(5000))
             self.assertIn("model failed", critical.call_args.args[2])
             self.assertEqual(window.progress.value(), 0)
+
+    def test_runner_reports_runtime_process_errors_and_stops_child(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker = Path(directory) / "worker.py"
+            worker.write_text("import time; time.sleep(30)", encoding="utf-8")
+            runner = TranscriptionRunner()
+            runner.start(worker, Path(directory) / "input.wav", "ru")
+            started = QSignalSpy(runner.process.started)
+            errors = QSignalSpy(runner.process_error)
+            finished = QSignalSpy(runner.finished)
+            self.assertTrue(started.wait(5000))
+
+            runner._on_error(QProcess.ProcessError.ReadError)
+
+            self.assertEqual(len(errors), 1)
+            self.assertEqual(errors[0][0], "ReadError")
+            self.assertTrue(finished.wait(5000))
+            self.assertFalse(finished[0][1])
+            self.assertIsNone(runner.process)
+
+    def test_runner_stop_terminates_child(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker = Path(directory) / "worker.py"
+            worker.write_text("import time; time.sleep(30)", encoding="utf-8")
+            runner = TranscriptionRunner()
+            runner.start(worker, Path(directory) / "input.wav", "ru")
+            started = QSignalSpy(runner.process.started)
+            finished = QSignalSpy(runner.finished)
+            self.assertTrue(started.wait(5000))
+
+            runner.stop()
+
+            if not len(finished):
+                self.assertTrue(finished.wait(1000))
+            self.assertTrue(finished[0][1])
+            self.assertIsNone(runner.process)
+
+    def test_closing_window_stops_transcription_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker = Path(directory) / "worker.py"
+            source = Path(directory) / "input.wav"
+            source.touch()
+            worker.write_text("import time; time.sleep(30)", encoding="utf-8")
+            window = MainWindow()
+            window.file_edit.setText(str(source))
+            with patch("gui.STT_SCRIPT", worker):
+                window.start()
+            process = window.runner.process
+            started = QSignalSpy(process.started)
+            finished = QSignalSpy(window.runner.finished)
+            self.assertTrue(started.wait(5000))
+
+            window.close()
+
+            if not len(finished):
+                self.assertTrue(finished.wait(1000))
+            self.assertTrue(finished[0][1])
+            self.assertIsNone(window.runner.process)
 
 
 if __name__ == "__main__":

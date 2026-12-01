@@ -8,12 +8,15 @@ prints JSON Lines for the GUI instead of human-readable text.
 
 import argparse
 import json
+import math
 import subprocess
 import sys
+import time
 import traceback
 import zlib
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
+from fractions import Fraction
 from pathlib import Path
 
 from reporting import Reporter, format_duration
@@ -38,15 +41,34 @@ def probe_duration(path: Path) -> float:
     cmd = [
         "ffprobe", "-v", "error",
         "-select_streams", "a:0",
-        "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1",
+        "-show_entries", "stream=duration,duration_ts,time_base",
+        "-of", "json",
         str(path),
     ]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, check=True,
                              timeout=30).stdout
-        return float(out.strip().splitlines()[0])
-    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        probe = json.loads(out)
+        streams = probe.get("streams", [])
+        if not streams:
+            raise ValueError("No audio stream")
+
+        stream = streams[0]
+        duration = stream.get("duration")
+        try:
+            duration = float(duration)
+        except (TypeError, ValueError):
+            duration = None
+        if duration is None or not math.isfinite(duration) or duration <= 0:
+            duration_ts, time_base = stream.get("duration_ts"), stream.get("time_base")
+            if duration_ts is not None and time_base:
+                duration = float(int(duration_ts) * Fraction(time_base))
+        if duration is None or not math.isfinite(duration) or duration <= 0:
+            raise ValueError("Audio duration is unavailable")
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("Invalid audio duration")
+        return duration
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         raise SystemExit(
             f"Ошибка: не удалось прочитать аудио в '{path}'. "
             "Проверьте, что файл существует, содержит аудиодорожку "

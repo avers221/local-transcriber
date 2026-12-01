@@ -63,11 +63,16 @@ def transcribe_with_progress(model, path, language, words, report):
         after_batch(encoded, encoded_lengths, wav_lens)
         return result
 
-    module._segment_audio_file = segment_and_report
-    target._decode = decode_and_report
+    decode_hook_installed = False
     try:
+        module._segment_audio_file = segment_and_report
+        target._decode = decode_and_report
+        decode_hook_installed = True
         return model.transcribe_longform(str(path), language=language,
                                          word_timestamps=words)
     finally:
-        target._decode = original_decode
-        module._segment_audio_file = original_segmenter
+        try:
+            module._segment_audio_file = original_segmenter
+        finally:
+            if decode_hook_installed:
+                target._decode = original_decode

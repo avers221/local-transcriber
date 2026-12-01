@@ -1,6 +1,8 @@
 import io
 import json
+import subprocess
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -8,7 +10,52 @@ from unittest.mock import Mock, patch
 
 from model_download import MODEL_REVISION
 from reporting import Reporter
-from stt import load_model, sanitize_name, transcribe_with_progress
+from stt import load_model, probe_duration, sanitize_name, transcribe_with_progress
+
+
+class AudioProbeTests(unittest.TestCase):
+    @patch("stt.subprocess.run")
+    def test_duration_comes_from_audio_stream_not_container(self, run):
+        run.return_value.stdout = json.dumps({
+            "streams": [{"duration": "2.0"}],
+            "format": {"duration": "5.0"},
+        })
+        self.assertEqual(probe_duration(Path("lecture.mp4")), 2.0)
+        self.assertIn("stream=duration,duration_ts,time_base",
+                      run.call_args.args[0])
+
+    @patch("stt.subprocess.run")
+    def test_missing_audio_stream_is_rejected_even_with_container_duration(self, run):
+        run.return_value.stdout = json.dumps({"streams": [], "format": {"duration": "5"}})
+        with self.assertRaisesRegex(SystemExit, "не удалось прочитать аудио"):
+            probe_duration(Path("video-only.mp4"))
+
+    @patch("stt.subprocess.run")
+    def test_duration_uses_ticks_when_stream_duration_is_unavailable(self, run):
+        run.return_value.stdout = json.dumps({
+            "streams": [{"duration": "N/A", "duration_ts": "96000",
+                         "time_base": "1/48000"}],
+        })
+        self.assertEqual(probe_duration(Path("lecture.mkv")), 2.0)
+
+    @patch("stt.subprocess.run")
+    def test_unknown_audio_duration_does_not_use_video_container_duration(self, run):
+        run.return_value.stdout = json.dumps({
+            "streams": [{"duration": "N/A"}],
+            "format": {"duration": "5"},
+        })
+        with self.assertRaisesRegex(SystemExit, "не удалось прочитать аудио"):
+            probe_duration(Path("lecture.mkv"))
+
+    def test_cli_reports_missing_input_instead_of_crashing_on_timer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "missing.wav"
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).resolve().parents[1] / "stt.py"),
+                 str(missing)], capture_output=True, text=True, timeout=15)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("не найден", result.stdout + result.stderr)
+        self.assertNotIn("NameError", result.stderr)
 
 
 class ModelLoadingTests(unittest.TestCase):
@@ -110,6 +157,34 @@ class ModelProgressTests(unittest.TestCase):
                                          "ru", False, Reporter(True, io.StringIO()))
         self.assertIs(module._segment_audio_file, original_segmenter)
         self.assertEqual(FakeNetwork._decode.__name__, "_decode")
+
+    def test_segmenter_is_restored_if_decode_hook_cannot_be_installed(self):
+        module = types.ModuleType("fake_readonly_decode_module")
+        original_segmenter = lambda *a, **k: ([], [])
+        module._segment_audio_file = original_segmenter
+        sys.modules[module.__name__] = module
+
+        class ReadOnlyNetwork:
+            __module__ = module.__name__
+
+            @property
+            def _decode(self):
+                return lambda *_args, **_kwargs: []
+
+        class FakeModel:
+            __module__ = module.__name__
+
+            def __init__(self):
+                self.model = ReadOnlyNetwork()
+
+            def transcribe_longform(self, *_args, **_kwargs):
+                return None
+
+        with patch.dict(sys.modules, {module.__name__: module}):
+            with self.assertRaises(AttributeError):
+                transcribe_with_progress(FakeModel(), Path("audio"), "ru", False,
+                                         Reporter(True, io.StringIO()))
+        self.assertIs(module._segment_audio_file, original_segmenter)
 
 
 class SanitizeNameTests(unittest.TestCase):

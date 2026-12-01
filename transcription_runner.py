@@ -14,11 +14,13 @@ class TranscriptionRunner(QObject):
     stderr_line = pyqtSignal(str)
     finished = pyqtSignal(int, bool)
     failed_to_start = pyqtSignal()
+    process_error = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.process: QProcess | None = None
         self.cancelled = False
+        self.process_error_received = False
         self.stdout_buffer = LineBuffer()
         self.stderr_buffer = LineBuffer()
 
@@ -26,6 +28,7 @@ class TranscriptionRunner(QObject):
         if self.process is not None:
             raise RuntimeError("A transcription process is already running")
         self.cancelled = False
+        self.process_error_received = False
         self.stdout_buffer = LineBuffer()
         self.stderr_buffer = LineBuffer()
 
@@ -50,6 +53,16 @@ class TranscriptionRunner(QObject):
         if self.process is not None:
             self.cancelled = True
             self.process.kill()
+
+    def stop(self):
+        """Terminate and reap the child when the owning window is closing."""
+        process = self.process
+        if process is None:
+            return
+        self.cancelled = True
+        if process.state() != QProcess.ProcessState.NotRunning:
+            process.kill()
+            process.waitForFinished(3000)
 
     def consume_stdout(self, data: bytes, final: bool = False):
         for line in self.stdout_buffer.feed(data, final):
@@ -95,3 +108,10 @@ class TranscriptionRunner(QObject):
             if process is not None:
                 process.deleteLater()
             self.failed_to_start.emit()
+            return
+
+        if not self.process_error_received:
+            self.process_error_received = True
+            self.process_error.emit(error.name)
+        if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
+            self.process.kill()

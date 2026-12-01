@@ -44,6 +44,7 @@ class MainWindow(QWidget):
         self.runner.stderr_line.connect(self._on_stderr_line)
         self.runner.finished.connect(self._on_finished)
         self.runner.failed_to_start.connect(self._on_proc_error)
+        self.runner.process_error.connect(self._on_runtime_process_error)
         self.output_lines: list[str] = []
         self.warning_explanations: set[str] = set()
         self.recognize_started = False
@@ -361,6 +362,9 @@ class MainWindow(QWidget):
                              "Не удалось запустить stt.py.\n"
                              "Проверьте установку (README, раздел 2).")
 
+    def _on_runtime_process_error(self, error: str) -> None:
+        self._on_stderr_line(f"Ошибка процесса QProcess: {error}")
+
     # common
 
     def _set_running(self, running: bool) -> None:
@@ -384,6 +388,11 @@ class MainWindow(QWidget):
             return
         folder = self.json_path.parent
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    def closeEvent(self, event) -> None:
+        self.timer.stop()
+        self.runner.stop()
+        event.accept()
 
 
 def main() -> None:
