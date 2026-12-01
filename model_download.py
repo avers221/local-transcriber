@@ -5,10 +5,7 @@ bar it creates is replaced while downloading. The adapter covers both HTTP and
 Xet, but it leans on internals: check it when the hub version changes.
 """
 
-from contextlib import contextmanager
-import io
-import importlib
-import time
+from huggingface_progress import download_progress
 
 
 MODEL_ID = "ai-sage/GigaAM-Multilingual-v2"
@@ -19,64 +16,6 @@ MODEL_FILES = (
     "raw_tokenizer.model", "vad_config.json", "vad.safetensors",
     "model.safetensors",
 )
-
-
-@contextmanager
-def download_progress(report):
-    """Bridge the Hub's byte updates to events; restore the hook on failure."""
-    from tqdm import tqdm as BaseProgress
-
-    progress_module = importlib.import_module("huggingface_hub.utils.tqdm")
-    original = progress_module.tqdm
-
-    class Progress(BaseProgress):
-        def __init__(self, *args, **kwargs):
-            self._ready = False
-            kwargs.pop("name", None)
-            kwargs["disable"] = False
-            kwargs["file"] = io.StringIO()
-            super().__init__(*args, **kwargs)
-            # A pipe or HF_HUB_DISABLE_PROGRESS_BARS must not disable events.
-            self._started = time.monotonic()
-            self._initial = self.n
-            self._last_report = 0.0
-            self._ready = True
-            self._emit(force=True)
-
-        def display(self, *args, **kwargs):
-            # The GUI/CLI renders events, not terminal escape sequences.
-            pass
-
-        def _emit(self, force=False):
-            if not self._ready:
-                return
-            now = time.monotonic()
-            if not force and now - self._last_report < 0.5:
-                return
-            self._last_report = now
-            size = max(0, int(self.n))
-            total = int(self.total) if self.total is not None else None
-            rate = max(0, size - self._initial) / max(0.001, now - self._started)
-            report.emit("download_progress", "Скачивание модели…",
-                        file=self.desc, downloaded_bytes=size, total_bytes=total,
-                        bytes_per_sec=rate)
-
-        def update(self, n=1):
-            result = super().update(n)
-            self._emit()
-            return result
-
-        def close(self):
-            if getattr(self, "_ready", False):
-                self._emit(force=True)
-                self._ready = False
-            super().close()
-
-    progress_module.tqdm = Progress
-    try:
-        yield
-    finally:
-        progress_module.tqdm = original
 
 
 def prepare_model(report, *, cache_dir=None, files=MODEL_FILES):
