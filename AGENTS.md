@@ -99,10 +99,11 @@ bump `schema_version` — downstream consumers (the LLM stage) depend on it.
 - Runs `stt.py` as a `QProcess`; UI stays responsive, and Cancel can hard-kill
   the child (this also frees GPU memory cleanly). Partial results are not
   preserved on cancel — this is a known, documented limitation, not a bug.
-- The progress bar is approximate by design (format string `≈ %p%`). It is
-  estimated from the recording duration divided by an assumed realtime
-  factor (`SPEED_BY_DEVICE`: cuda 10x, cpu 4x), ticking on a QTimer, capped at
-  99% until the process exits. Do not present it as exact progress.
+- Inference is indeterminate: the pinned public `transcribe_longform` has no
+  progress callback. The QTimer updates elapsed time only, never percentages
+  or a guessed ETA. Do not restore fixed CPU/GPU speed factors: they produced
+  an eightfold ETA error on a real recording. Byte-based download progress
+  is separate; successful process completion sets the final bar to 100%.
 - `cancelled` flag: a user-cancelled run exits with a nonzero code; the GUI
   must not show the error dialog in that case (this was a real bug once).
 - GUI consumes `--events`: versioned JSON Lines (`v: 1`) on stdout.

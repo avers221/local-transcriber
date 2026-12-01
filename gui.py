@@ -4,14 +4,14 @@ gui.py — PyQt6 front-end for stt.py.
 
 A thin client: recognition runs in a separate child process
 (`python stt.py <file> --language <lang>`); the GUI only launches it,
-reads its stdout, estimates approximate progress, and opens the results.
+reads its events, shows download progress and elapsed time, and opens results.
 
 Run:
   python gui.py
 
 Flow:
   1. file picker; 2. language; 3. "Распознать" -> progress bar
-  (approximate, estimated from device speed) and process log;
+   (byte-based for downloads, indeterminate for inference) and process log;
   4. "Отмена" kills the child process; 5. on completion — buttons to
   open the JSON / Markdown / result folder.
 
@@ -36,10 +36,6 @@ from PyQt6.QtWidgets import (
 
 STT_SCRIPT = Path(__file__).resolve().parent / "stt.py"
 
-# Rough recognition speed per device, "X times faster than realtime".
-# Progress is therefore approximate and marked with "≈".
-SPEED_BY_DEVICE = {"cuda": 10.0, "cpu": 4.0}
-
 FILE_FILTER = (
     "Аудио и видео (*.mp4 *.mkv *.mov *.webm *.avi *.wav *.mp3 *.flac "
     "*.m4a *.ogg *.aac *.opus *.wma);;Все файлы (*)"
@@ -60,14 +56,10 @@ class MainWindow(QWidget):
         self.stderr_buffer = LineBuffer()
         self.warning_explanations: set[str] = set()
         self.recognize_started = False
-        self.elapsed_sec = 0.0
-        self.expected_sec: float | None = None
         self.device = "cpu"
         self.json_path: Path | None = None
         self.md_path: Path | None = None
-        self.duration = 0.0
         self.started_at = 0.0
-        self.stage_started_at = 0.0
         self.last_message_at = 0.0
         self.stage_message = ""
         self.completed = False
@@ -107,12 +99,11 @@ class MainWindow(QWidget):
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
-        self.progress.setFormat("≈ %p%")
+        self.progress.setFormat("%p%")
         self.progress.setToolTip(
-            "Прогресс приблизительный: оценивается по длительности записи "
-            "и примерной скорости устройства. На первом запуске модель "
-            "скачивается (~1,6 ГБ) — это дополнительное время до начала "
-            "расчёта прогресса.")
+            "При скачивании — реальные байты текущего файла. "
+            "При распознавании модель не сообщает прогресс: "
+            "показываются движущийся индикатор и прошедшее время, без оценки остатка.")
         self.status = QLabel("Выберите файл и нажмите «Распознать».")
         self.status.setWordWrap(True)
 
@@ -200,15 +191,13 @@ class MainWindow(QWidget):
         self.warning_explanations.clear()
         self.cancelled = False
         self.recognize_started = False
-        self.elapsed_sec = 0.0
-        self.expected_sec = None
         self.json_path = self.md_path = None
         self.completed = False
         self.download_event = None
         self.last_download_log_at = 0.0
         self.last_download_file = ""
         self.device = "cpu"
-        self.started_at = self.stage_started_at = self.last_message_at = time.monotonic()
+        self.started_at = self.last_message_at = time.monotonic()
         self.stage_message = "Запуск процесса…"
         self.progress.setRange(0, 0)
         self.status.setText(self.stage_message)
@@ -291,28 +280,16 @@ class MainWindow(QWidget):
             return
         if kind != "source":
             self._append_log(event.get("message", ""))
-        if kind == "source":
-            self.duration = float(event["duration_sec"])
-        elif kind == "device":
+        if kind == "device":
             self.device = event["device"]
-            speed = SPEED_BY_DEVICE.get(self.device, 4.0)
-            self.expected_sec = (self.duration / speed) * 1.05 + 1
-            self._append_log(
-                f"Ориентировочное время распознавания: {format_duration(self.expected_sec)} "
-                "(без скачивания и загрузки модели).")
         elif kind == "stage":
             self.download_event = None
             self.stage_message = event["message"]
-            self.stage_started_at = time.monotonic()
             self.recognize_started = event["stage"] == "recognizing"
+            self.progress.setRange(0, 0)
             if self.recognize_started:
-                speed = SPEED_BY_DEVICE.get(self.device, 4.0)
-                self.expected_sec = (self.duration / speed) * 1.05 + 1
-                self.progress.setRange(0, 100)
-                self.progress.setFormat("≈ %p%")
-                self.progress.setValue(0)
-            else:
-                self.progress.setRange(0, 0)
+                self.stage_message = "Распознавание… Точный прогресс и остаток времени недоступны."
+                self._append_log(self.stage_message)
             self.status.setText(self.stage_message)
         elif kind == "completed":
             self.json_path = Path(event["json_path"])
@@ -345,19 +322,7 @@ class MainWindow(QWidget):
                 text += " · Ожидание новых данных от сервера…"
             self.status.setText(text)
             return
-        if not self.recognize_started or self.expected_sec is None:
-            self.status.setText(f"{self.stage_message} Прошло {format_duration(elapsed)}")
-            return
-        self.elapsed_sec = time.monotonic() - self.stage_started_at
-        pct = min(99, int(100 * self.elapsed_sec / self.expected_sec))
-        self.progress.setValue(pct)
-        remain = max(0, self.expected_sec - self.elapsed_sec)
-        if remain > 0:
-            estimate = f"Осталось примерно {format_duration(remain)}"
-        else:
-            estimate = "Расчётное время превышено; распознавание продолжается"
-        self.status.setText(
-            f"Распознавание… ≈{pct}% · Прошло {format_duration(elapsed)} · {estimate}")
+        self.status.setText(f"{self.stage_message} Общее время: {format_duration(elapsed)}")
         if time.monotonic() - self.last_message_at > 60:
             self.status.setText(self.status.text() +
                                 " · Новых сообщений от процесса нет; можно отменить.")

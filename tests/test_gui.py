@@ -28,15 +28,21 @@ class GuiTests(unittest.TestCase):
         self.assertGreater(window.log.height(), before + 150)
         window.close()
 
-    def test_exceeded_estimate_is_not_zero_remaining(self):
+    def test_long_recording_does_not_get_a_fake_estimate(self):
         window = MainWindow()
-        window.started_at = window.stage_started_at = time.monotonic() - 100
-        window.last_message_at = time.monotonic()
-        window.expected_sec = 1
-        window.recognize_started = True
-        window._tick()
-        self.assertIn("Расчётное время превышено", window.status.text())
-        self.assertEqual(window.progress.value(), 99)
+        window._on_event({"v": 1, "event": "source", "duration_sec": 18504})
+        window._on_event({"v": 1, "event": "device", "device": "cuda", "message": "cuda"})
+        window._on_event({"v": 1, "event": "stage", "stage": "recognizing",
+                          "message": "Распознавание"})
+        for elapsed in (1, 236, 1944, 20000):
+            with self.subTest(elapsed=elapsed):
+                window.started_at = time.monotonic() - elapsed
+                window._tick()
+                self.assertEqual(window.progress.maximum(), 0)
+                self.assertNotIn("%", window.status.text())
+                self.assertNotIn("Осталось", window.status.text())
+                self.assertIn("недоступны", window.status.text())
+        self.assertNotIn("Ориентировочное время", window.log.toPlainText())
         window.close()
 
     def test_fragmented_events_and_stderr(self):
