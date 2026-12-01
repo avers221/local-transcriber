@@ -1,0 +1,9 @@
+# Зависимости приложения.
+# PyTorch ставится отдельно скриптом setup.sh: для NVIDIA — сборка cu126,
+# без NVIDIA — CPU-сборка. Поэтому здесь torch/torchaudio нет.
+transformers>=4.45,<5
+numpy
+soundfile
+sentencepiece
+omegaconf
+tqdm

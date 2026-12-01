@@ -1,0 +1,17 @@
+# Normalize text in Git and use LF by default in working trees.
+* text=auto eol=lf
+
+# Windows launchers need native line endings on checkout.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Keep recordings and other media out of text diffs and conversion.
+*.wav binary
+*.mp3 binary
+*.flac binary
+*.m4a binary
+*.ogg binary
+*.mp4 binary
+*.mkv binary
+*.mov binary
+*.webm binary
