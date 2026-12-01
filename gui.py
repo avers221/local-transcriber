@@ -24,6 +24,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from reporting import LineBuffer
+
 from PyQt6.QtCore import QProcess, QProcessEnvironment, QUrl, QTimer
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
@@ -69,6 +71,8 @@ class MainWindow(QWidget):
         self.proc: QProcess | None = None
         self.cancelled = False
         self.output_lines: list[str] = []
+        self.stdout_buffer = LineBuffer()
+        self.stderr_buffer = LineBuffer()
         self.recognize_started = False   # saw the "Распознавание" stdout line
         self.elapsed_sec = 0.0
         self.expected_sec: float | None = None
@@ -195,6 +199,8 @@ class MainWindow(QWidget):
         self._set_running(True)
         self.log.clear()
         self.output_lines = []
+        self.stdout_buffer = LineBuffer()
+        self.stderr_buffer = LineBuffer()
         self.cancelled = False
         self.recognize_started = False
         self.elapsed_sec = 0.0
@@ -212,7 +218,7 @@ class MainWindow(QWidget):
         self.proc.setProcessEnvironment(env)
         self.proc.setProgram(sys.executable)
         self.proc.setArguments([
-            str(STT_SCRIPT), str(src),
+            "-u", str(STT_SCRIPT), str(src),
             "--language", self.lang_combo.currentData(),
         ])
         self.proc.readyReadStandardOutput.connect(self._on_stdout)
@@ -234,9 +240,10 @@ class MainWindow(QWidget):
     def _on_stdout(self) -> None:
         if self.proc is None:
             return
-        chunk = bytes(self.proc.readAllStandardOutput()).decode(
-            "utf-8", errors="replace")
-        for line in chunk.splitlines():
+        self._consume_stdout(bytes(self.proc.readAllStandardOutput()))
+
+    def _consume_stdout(self, data: bytes, final: bool = False) -> None:
+        for line in self.stdout_buffer.feed(data, final):
             if not line.strip():
                 continue
             self.output_lines.append(line)
@@ -259,10 +266,12 @@ class MainWindow(QWidget):
     def _on_stderr(self) -> None:
         if self.proc is None:
             return
-        chunk = bytes(self.proc.readAllStandardError()).decode(
-            "utf-8", errors="replace")
-        if chunk.strip():
-            self.log.appendPlainText(chunk.rstrip())
+        self._consume_stderr(bytes(self.proc.readAllStandardError()))
+
+    def _consume_stderr(self, data: bytes, final: bool = False) -> None:
+        for line in self.stderr_buffer.feed(data, final):
+            if line.strip():
+                self.log.appendPlainText(line)
 
     def _tick(self) -> None:
         if not self.recognize_started or self.expected_sec is None:
@@ -278,6 +287,10 @@ class MainWindow(QWidget):
     # ------------------------------------------------------------- finishing --
 
     def _on_finished(self) -> None:
+        self._on_stdout()
+        self._on_stderr()
+        self._consume_stdout(b"", final=True)
+        self._consume_stderr(b"", final=True)
         self.timer.stop()
         code = self.proc.exitCode() if self.proc else 1
         self.proc = None
