@@ -110,6 +110,7 @@ class MainWindow(QWidget):
             "скачивается (~1,6 ГБ) — это дополнительное время до начала "
             "расчёта прогресса.")
         self.status = QLabel("Выберите файл и нажмите «Распознать».")
+        self.status.setWordWrap(True)
 
         # --- process log ------------------------------------------------------
         self.log = QPlainTextEdit()
@@ -193,6 +194,9 @@ class MainWindow(QWidget):
         self.stage_message = "Запуск процесса…"
         self.progress.setRange(0, 0)
         self.status.setText(self.stage_message)
+        self._append_log(
+            "Подготовка модели. При первом запуске потребуется скачать около "
+            "1,6 ГБ с Hugging Face. Нужен интернет; аудиофайл никуда не отправляется.")
         self.timer.start()
 
         env = QProcessEnvironment.systemEnvironment()

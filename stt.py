@@ -160,6 +160,25 @@ def build_markdown(source: Path, duration: float, model_id: str,
 
 # ------------------------------------------------------------ recognition ----
 
+def load_model(factory, report: Reporter, **kwargs):
+    """Prefer the local cache; explicitly announce a network fallback."""
+    report.emit("stage", "Проверка локального кэша и загрузка модели в память…",
+                stage="model_loading")
+    try:
+        return factory.from_pretrained(MODEL_ID, local_files_only=True,
+                                       **kwargs).eval()
+    except OSError:
+        report.emit(
+            "stage",
+            "Не удалось загрузить модель из локального кэша. "
+            "Скачивание недостающих файлов с Hugging Face и загрузка модели… "
+            "Первый запуск: около 1,6 ГБ, нужен интернет. "
+            "Аудиофайл никуда не отправляется. Дождитесь завершения; "
+            "точный процент скачивания недоступен.",
+            stage="model_downloading")
+        return factory.from_pretrained(MODEL_ID, **kwargs).eval()
+
+
 def transcribe(path: Path, language: str, device: str, fp16: bool,
                 words: bool, duration: float, report: Reporter) -> tuple:
     """Runs the model; returns (e2e segments, raw segments, device)."""
@@ -172,15 +191,13 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
     if device == "cpu" and fp16:
         fp16 = False
 
-    report.emit("stage", f"Загрузка модели {MODEL_ID} (первый запуск скачивает ~1,6 ГБ)...",
-                stage="model_loading")
     t0 = time.monotonic()
-    model = AutoModel.from_pretrained(
-        MODEL_ID,
+    model = load_model(
+        AutoModel, report,
         trust_remote_code=True,
         device=device,
         fp16_encoder=fp16,
-    ).eval()
+    )
     report.emit("log", f"Модель загружена за {format_duration(time.monotonic() - t0)}")
 
     report.emit("stage", "Распознавание (VAD и разбиение выполняются моделью)...",
