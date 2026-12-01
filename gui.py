@@ -24,12 +24,12 @@ import sys
 import time
 from pathlib import Path
 
-from reporting import LineBuffer, explain_download_warning, format_duration
+from reporting import LineBuffer, explain_download_warning, format_download, format_duration
 
 from PyQt6.QtCore import QProcess, QProcessEnvironment, QUrl, QTimer
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel,
+    QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
     QVBoxLayout, QWidget,
 )
@@ -71,6 +71,9 @@ class MainWindow(QWidget):
         self.last_message_at = 0.0
         self.stage_message = ""
         self.completed = False
+        self.download_event: dict | None = None
+        self.last_download_log_at = 0.0
+        self.last_download_file = ""
 
         # --- file picker row ------------------------------------------------
         self.file_edit = QLineEdit()
@@ -119,6 +122,12 @@ class MainWindow(QWidget):
         self.log.setMinimumHeight(120)
         self.log.setPlaceholderText(
             "Здесь появится вывод процесса распознавания…")
+        self.details_toggle = QCheckBox("Технические подробности")
+        self.technical_log = QPlainTextEdit()
+        self.technical_log.setReadOnly(True)
+        self.technical_log.setMaximumHeight(180)
+        self.technical_log.hide()
+        self.details_toggle.toggled.connect(self.technical_log.setVisible)
 
         # --- result buttons ---------------------------------------------------
         self.open_json_btn = QPushButton("Открыть JSON")
@@ -143,6 +152,8 @@ class MainWindow(QWidget):
         root.addWidget(self.progress)
         root.addWidget(self.status)
         root.addWidget(self.log, stretch=1)
+        root.addWidget(self.details_toggle)
+        root.addWidget(self.technical_log)
         root.addLayout(result_row)
 
         # progress ticker
@@ -181,6 +192,8 @@ class MainWindow(QWidget):
             return
         self._set_running(True)
         self.log.clear()
+        self.technical_log.clear()
+        self.details_toggle.setText("Технические подробности")
         self.output_lines = []
         self.stdout_buffer = LineBuffer()
         self.stderr_buffer = LineBuffer()
@@ -191,6 +204,9 @@ class MainWindow(QWidget):
         self.expected_sec = None
         self.json_path = self.md_path = None
         self.completed = False
+        self.download_event = None
+        self.last_download_log_at = 0.0
+        self.last_download_file = ""
         self.device = "cpu"
         self.started_at = self.stage_started_at = self.last_message_at = time.monotonic()
         self.stage_message = "Запуск процесса…"
@@ -255,6 +271,24 @@ class MainWindow(QWidget):
 
     def _on_event(self, event: dict) -> None:
         kind = event.get("event")
+        if kind == "download_progress":
+            self.download_event = event
+            self.last_message_at = time.monotonic()
+            text = format_download(event)
+            self.status.setText(text)
+            total = event.get("total_bytes")
+            if total:
+                self.progress.setRange(0, 100)
+                self.progress.setFormat("Скачивание: %p%")
+                self.progress.setValue(min(100, int(100 * event["downloaded_bytes"] / total)))
+            else:
+                self.progress.setRange(0, 0)
+            if (event["file"] != self.last_download_file or
+                    time.monotonic() - self.last_download_log_at >= 5):
+                self._append_log(text)
+                self.last_download_file = event["file"]
+                self.last_download_log_at = time.monotonic()
+            return
         if kind != "source":
             self._append_log(event.get("message", ""))
         if kind == "source":
@@ -267,6 +301,7 @@ class MainWindow(QWidget):
                 f"Ориентировочное время распознавания: {format_duration(self.expected_sec)} "
                 "(без скачивания и загрузки модели).")
         elif kind == "stage":
+            self.download_event = None
             self.stage_message = event["message"]
             self.stage_started_at = time.monotonic()
             self.recognize_started = event["stage"] == "recognizing"
@@ -274,6 +309,7 @@ class MainWindow(QWidget):
                 speed = SPEED_BY_DEVICE.get(self.device, 4.0)
                 self.expected_sec = (self.duration / speed) * 1.05 + 1
                 self.progress.setRange(0, 100)
+                self.progress.setFormat("≈ %p%")
                 self.progress.setValue(0)
             else:
                 self.progress.setRange(0, 0)
@@ -291,14 +327,24 @@ class MainWindow(QWidget):
     def _consume_stderr(self, data: bytes, final: bool = False) -> None:
         for line in self.stderr_buffer.feed(data, final):
             if line.strip():
+                self.technical_log.appendPlainText(line)
+                self.details_toggle.setText("Технические подробности (есть сообщения)")
+                self.output_lines.append(line)
+                self.output_lines = self.output_lines[-100:]
+                self.last_message_at = time.monotonic()
                 explanation = explain_download_warning(line)
                 if explanation and explanation not in self.warning_explanations:
                     self.warning_explanations.add(explanation)
                     self._append_log(explanation)
-                self._append_log(line)
 
     def _tick(self) -> None:
         elapsed = time.monotonic() - self.started_at
+        if self.download_event is not None:
+            text = format_download(self.download_event)
+            if time.monotonic() - self.last_message_at >= 10:
+                text += " · Ожидание новых данных от сервера…"
+            self.status.setText(text)
+            return
         if not self.recognize_started or self.expected_sec is None:
             self.status.setText(f"{self.stage_message} Прошло {format_duration(elapsed)}")
             return
@@ -330,6 +376,7 @@ class MainWindow(QWidget):
         self.proc = None
         self._set_running(False)
         self.progress.setRange(0, 100)
+        self.progress.setFormat("%p%")
 
         if self.cancelled:
             # user-cancelled run: exit code is nonzero by definition,

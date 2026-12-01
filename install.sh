@@ -133,10 +133,11 @@ echo "== Установка остальных зависимостей (ядр�
 
 echo "== Проверка установки"
 "$VPY" - <<'EOF' || die "проверка не прошла — см. сообщения выше."
-import torch, transformers, soundfile, sentencepiece, omegaconf, tqdm, hf_xet
+import torch, transformers, soundfile, sentencepiece, omegaconf, tqdm, hf_xet, huggingface_hub
 from PyQt6 import QtCore  # proves the Qt native libraries load
 print(f"  torch {torch.__version__}, transformers {transformers.__version__} — ОК")
 print(f"  CUDA доступна: {torch.cuda.is_available()}")
+print(f"  Hugging Face Hub {huggingface_hub.__version__}, hf-xet — ОК")
 EOF
 
 # ----------------------------------------------------------------- done ------

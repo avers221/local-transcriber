@@ -62,7 +62,32 @@ class GuiTests(unittest.TestCase):
         line = b"cache-system uses symlinks by default\n"
         window._consume_stderr(line + line)
         self.assertEqual(window.log.toPlainText().count("Предупреждение, не ошибка"), 1)
-        self.assertEqual(window.log.toPlainText().count("cache-system"), 2)
+        self.assertNotIn("cache-system", window.log.toPlainText())
+        self.assertEqual(window.technical_log.toPlainText().count("cache-system"), 2)
+        window.close()
+
+    def test_download_uses_real_bytes_and_does_not_tick_forward(self):
+        window = MainWindow()
+        window._on_event({"v": 1, "event": "download_progress", "file": "weights",
+                          "downloaded_bytes": 25_000_000, "total_bytes": 100_000_000,
+                          "bytes_per_sec": 1_000_000})
+        window._tick()
+        self.assertEqual(window.progress.value(), 25)
+        self.assertIn("25.0 МБ из 100.0 МБ", window.status.text())
+        window._on_event({"v": 1, "event": "stage", "stage": "model_loading",
+                          "message": "Загрузка модели в память"})
+        window._tick()
+        self.assertIsNone(window.download_event)
+        self.assertEqual(window.progress.maximum(), 0)
+        window.close()
+
+    def test_download_unknown_size_has_no_percentage(self):
+        window = MainWindow()
+        window._on_event({"v": 1, "event": "download_progress", "file": "weights",
+                          "downloaded_bytes": 100, "total_bytes": None,
+                          "bytes_per_sec": 0})
+        self.assertEqual(window.progress.maximum(), 0)
+        self.assertNotIn("Осталось", window.status.text())
         window.close()
 
     def _start_worker(self, directory, script):

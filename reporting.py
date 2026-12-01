@@ -3,6 +3,7 @@
 import codecs
 import json
 import sys
+import threading
 
 
 def explain_download_warning(line: str) -> str | None:
@@ -31,17 +32,36 @@ def format_duration(seconds: float) -> str:
     return f"{seconds} с"
 
 
+def format_download(event: dict) -> str:
+    """Render actual per-file transfer counters, never a guessed total."""
+    size = max(0, event["downloaded_bytes"])
+    total = event.get("total_bytes")
+    rate = event.get("bytes_per_sec", 0)
+    text = f"Скачивание модели: {event['file']} · {size / 1_000_000:.1f} МБ"
+    if total:
+        text += f" из {total / 1_000_000:.1f} МБ"
+    if rate > 0:
+        text += f" · {rate / 1_000_000:.1f} МБ/с"
+        if total and total > size:
+            text += f" · Осталось примерно {format_duration((total - size) / rate)}"
+    return text
+
+
 class Reporter:
     """Write either human-readable messages or versioned JSON Lines."""
 
     def __init__(self, events=False, stream=None):
         self.events = events
         self.stream = stream if stream is not None else sys.stdout
+        self.lock = threading.Lock()
 
     def emit(self, event, message, **fields):
+        if event == "download_progress":
+            message = format_download(fields)
         text = (json.dumps({"v": 1, "event": event, "message": message, **fields},
                            ensure_ascii=False) if self.events else message)
-        print(text, file=self.stream, flush=True)
+        with self.lock:
+            print(text, file=self.stream, flush=True)
 
 
 class LineBuffer:

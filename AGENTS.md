@@ -39,6 +39,10 @@ Entry points, one kernel:
 
 - The ASR model is loaded with `transformers.AutoModel.from_pretrained(
   "ai-sage/GigaAM-Multilingual-v2", trust_remote_code=True)`.
+- `model_download.py` pins the verified model/code revision and seven required
+  assets. Missing files are downloaded before offline model construction.
+  Its scoped Hub 0.36 tqdm adapter reports real HTTP/Xet byte updates; keep
+  the dependency bound and tests in sync when upgrading the Hub.
 - Long recordings are handled by the model's built-in `transcribe_longform`
   call. It performs VAD segmentation internally (its own VAD weights ship in
   the model repository), splits audio into chunks of up to 30 seconds, and
@@ -102,9 +106,12 @@ bump `schema_version` — downstream consumers (the LLM stage) depend on it.
 - `cancelled` flag: a user-cancelled run exits with a nonzero code; the GUI
   must not show the error dialog in that case (this was a real bug once).
 - GUI consumes `--events`: versioned JSON Lines (`v: 1`) on stdout.
-  Events include `stage`, `source`, `device`, `log`, `warning`, `error`,
+  Events include `stage`, `source`, `device`, `download_progress`, `log`, `warning`, `error`,
   and `completed` (with separate JSON/Markdown paths). Third-party output
   and tracebacks go to stderr. CLI text is no longer a GUI protocol.
+- Download percentages describe the current file only. Technical stderr is
+  retained in the expandable details panel and error-dialog tail; known
+  nonfatal Hub warnings are explained once in the main log.
 - While running, everything is disabled except Cancel.
 
 ## Conventions

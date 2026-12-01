@@ -2,6 +2,8 @@
 # PyTorch ставится отдельно скриптами install.*: для NVIDIA — сборка cu126,
 # без NVIDIA — CPU-сборка. Поэтому здесь torch/torchaudio нет.
 transformers>=4.45,<5
+# Byte-progress adapter is verified against the Hub 0.36 download interface.
+huggingface-hub>=0.36.2,<0.37
 hf-xet>=1.1,<2
 numpy
 soundfile

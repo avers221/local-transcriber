@@ -30,8 +30,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from reporting import Reporter, format_duration
+from model_download import MODEL_ID, MODEL_REVISION, prepare_model
 
-MODEL_ID = "ai-sage/GigaAM-Multilingual-v2"
 SCHEMA_VERSION = "1.0"
 
 
@@ -161,22 +161,13 @@ def build_markdown(source: Path, duration: float, model_id: str,
 # ------------------------------------------------------------ recognition ----
 
 def load_model(factory, report: Reporter, **kwargs):
-    """Prefer the local cache; explicitly announce a network fallback."""
-    report.emit("stage", "Проверка локального кэша и загрузка модели в память…",
+    """Download assets separately; model construction must stay offline."""
+    prepare_model(report)
+    report.emit("stage", "Файлы модели готовы. Загрузка модели в память…",
                 stage="model_loading")
-    try:
-        return factory.from_pretrained(MODEL_ID, local_files_only=True,
-                                       **kwargs).eval()
-    except OSError:
-        report.emit(
-            "stage",
-            "Не удалось загрузить модель из локального кэша. "
-            "Скачивание недостающих файлов с Hugging Face и загрузка модели… "
-            "Первый запуск: около 1,6 ГБ, нужен интернет. "
-            "Аудиофайл никуда не отправляется. Дождитесь завершения; "
-            "точный процент скачивания недоступен.",
-            stage="model_downloading")
-        return factory.from_pretrained(MODEL_ID, **kwargs).eval()
+    return factory.from_pretrained(MODEL_ID, revision=MODEL_REVISION,
+                                   code_revision=MODEL_REVISION,
+                                   local_files_only=True, **kwargs).eval()
 
 
 def transcribe(path: Path, language: str, device: str, fp16: bool,
