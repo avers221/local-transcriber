@@ -247,12 +247,18 @@ class MainWindow(QWidget):
         self.log.appendPlainText(message)
 
     def _on_event(self, event: dict) -> None:
-        self._append_log(event.get("message", ""))
         kind = event.get("event")
+        if kind != "source":
+            self._append_log(event.get("message", ""))
         if kind == "source":
             self.duration = float(event["duration_sec"])
         elif kind == "device":
             self.device = event["device"]
+            speed = SPEED_BY_DEVICE.get(self.device, 4.0)
+            self.expected_sec = (self.duration / speed) * 1.05 + 1
+            self._append_log(
+                f"Ориентировочное время распознавания: {self.expected_sec:.0f} с "
+                "(без скачивания и загрузки модели).")
         elif kind == "stage":
             self.stage_message = event["message"]
             self.stage_started_at = time.monotonic()
@@ -289,9 +295,12 @@ class MainWindow(QWidget):
         pct = min(99, int(100 * self.elapsed_sec / self.expected_sec))
         self.progress.setValue(pct)
         remain = max(0, self.expected_sec - self.elapsed_sec)
-        mm, ss = divmod(int(remain), 60)
+        if remain > 0:
+            estimate = f"Осталось примерно {remain:.0f} с"
+        else:
+            estimate = "Расчётное время превышено; распознавание продолжается"
         self.status.setText(
-            f"Распознавание… ≈{pct}% (осталось порядка {mm}:{ss:02d})")
+            f"Распознавание… ≈{pct}% · Прошло {elapsed:.0f} с · {estimate}")
         if time.monotonic() - self.last_message_at > 60:
             self.status.setText(self.status.text() +
                                 " · Новых сообщений от процесса нет; можно отменить.")
@@ -331,11 +340,8 @@ class MainWindow(QWidget):
         self.open_md_btn.setEnabled(self.md_path is not None)
         self.open_dir_btn.setEnabled(self.json_path is not None)
 
-        segs = ""
-        for line in self.output_lines:
-            if line.startswith("Сегментов:"):
-                segs = line
-        self.status.setText(f"Готово. {segs}.")
+        elapsed = time.monotonic() - self.started_at
+        self.status.setText(f"Готово. Общее время выполнения: {elapsed:.0f} с.")
         self.log.appendPlainText("— завершено успешно —")
 
     def _on_proc_error(self, err) -> None:

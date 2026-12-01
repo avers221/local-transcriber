@@ -174,21 +174,21 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
 
     report.emit("stage", f"Загрузка модели {MODEL_ID} (первый запуск скачивает ~1,6 ГБ)...",
                 stage="model_loading")
-    t0 = time.time()
+    t0 = time.monotonic()
     model = AutoModel.from_pretrained(
         MODEL_ID,
         trust_remote_code=True,
         device=device,
         fp16_encoder=fp16,
     ).eval()
-    report.emit("log", f"Модель загружена за {time.time() - t0:.0f} с")
+    report.emit("log", f"Модель загружена за {time.monotonic() - t0:.0f} с")
 
     report.emit("stage", "Распознавание (VAD и разбиение выполняются моделью)...",
                 stage="recognizing")
-    t0 = time.time()
+    t0 = time.monotonic()
     result = model.transcribe_longform(str(path), language=language,
                                        word_timestamps=words)
-    elapsed = time.time() - t0
+    elapsed = time.monotonic() - t0
 
     # A two-head model returns a dict {"e2e": ..., "raw": ...}
     if isinstance(result, dict):
@@ -235,6 +235,7 @@ def main() -> None:
 
 
 def run(args, report: Reporter) -> None:
+    started_at = time.monotonic()
     report.emit("stage", "Подготовка: проверка аудиофайла…", stage="preparing")
 
     src = args.input.resolve()
@@ -286,9 +287,10 @@ def run(args, report: Reporter) -> None:
         f.write(build_markdown(src, duration, MODEL_ID, segments,
                                args.group_sec))
 
-    report.emit("log", f"Сегментов: {len(segments)}")
+    elapsed = time.monotonic() - started_at
+    report.emit("log", f"Общее время выполнения: {elapsed:.0f} с")
     report.emit("completed", f"Результат: {json_path} и {md_path}",
-                json_path=str(json_path), md_path=str(md_path))
+                json_path=str(json_path), md_path=str(md_path), elapsed_sec=elapsed)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 import os
 import unittest
 import json
+import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -21,6 +22,17 @@ class GuiTests(unittest.TestCase):
         window.resize(window.width(), window.height() + 200)
         self.app.processEvents()
         self.assertGreater(window.log.height(), before + 150)
+        window.close()
+
+    def test_exceeded_estimate_is_not_zero_remaining(self):
+        window = MainWindow()
+        window.started_at = window.stage_started_at = time.monotonic() - 100
+        window.last_message_at = time.monotonic()
+        window.expected_sec = 1
+        window.recognize_started = True
+        window._tick()
+        self.assertIn("Расчётное время превышено", window.status.text())
+        self.assertEqual(window.progress.value(), 99)
         window.close()
 
     def test_fragmented_events_and_stderr(self):
