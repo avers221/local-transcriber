@@ -3,19 +3,24 @@ import json
 import sys
 import types
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from model_download import MODEL_REVISION
 from reporting import Reporter
-from stt import load_model, transcribe_with_progress
+from stt import load_model, sanitize_name, transcribe_with_progress
 
 
 class ModelLoadingTests(unittest.TestCase):
     @patch("stt.prepare_model")
     def test_assets_prepared_before_offline_model_load(self, prepare):
         factory = Mock()
-        factory.from_pretrained.side_effect = lambda *a, **kw: (
-            self.assertTrue(prepare.called) or Mock())
+
+        def from_pretrained(*args, **kwargs):
+            self.assertTrue(prepare.called)
+            return Mock()
+
+        factory.from_pretrained.side_effect = from_pretrained
         load_model(factory, Reporter(True, io.StringIO()), device="cpu")
         options = factory.from_pretrained.call_args.kwargs
         self.assertTrue(options["local_files_only"])
@@ -66,7 +71,7 @@ class ModelProgressTests(unittest.TestCase):
         model = FakeModel()
         reporter_stream = io.StringIO()
         with patch.dict(sys.modules, {module.__name__: module}):
-            result = transcribe_with_progress(model, __import__("pathlib").Path("audio"),
+            result = transcribe_with_progress(model, Path("audio"),
                                                "ru", False, Reporter(True, reporter_stream))
         self.assertEqual(len(result), 4)
         self.assertEqual(module._segment_audio_file, original_segmenter)
@@ -101,7 +106,19 @@ class ModelProgressTests(unittest.TestCase):
 
         with patch.dict(sys.modules, {module.__name__: module}):
             with self.assertRaisesRegex(ValueError, "recognition failed"):
-                transcribe_with_progress(FakeModel(), __import__("pathlib").Path("audio"),
+                transcribe_with_progress(FakeModel(), Path("audio"),
                                          "ru", False, Reporter(True, io.StringIO()))
         self.assertIs(module._segment_audio_file, original_segmenter)
         self.assertEqual(FakeNetwork._decode.__name__, "_decode")
+
+
+class SanitizeNameTests(unittest.TestCase):
+    def test_long_names_are_stable_and_short_enough(self):
+        name = "Ж" * 180 + ".wav"
+        first = sanitize_name(name)
+        self.assertEqual(first, sanitize_name(name))
+        self.assertLessEqual(len(first.encode("utf-8")), 180)
+
+    def test_windows_reserved_names_get_a_prefix(self):
+        self.assertEqual(sanitize_name("CON.txt"), "_CON.txt")
+        self.assertEqual(sanitize_name("nul"), "_nul")

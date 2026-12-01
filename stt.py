@@ -1,22 +1,9 @@
 #!/usr/bin/env python3
-"""
-stt.py — transcribe audio/video files with GigaAM-Multilingual-v2.
+"""Transcribe an audio/video file into <source>.stt/<source>.json and .md.
 
-Minimal stage-1 implementation of the Speech-to-Text project:
-  input:  any audio/video file that ffmpeg can decode
-  output:  a result directory named after the source file, containing
-           <name.ext>.json (primary) and <name.ext>.md (human-readable)
-
-Long recordings are handled by the model's built-in transcribe_longform:
-VAD segmentation into <=30 s chunks is done by the model itself,
-no pyannote and no Hugging Face token are required.
-
-Examples:
-  python stt.py lecture.mp4
-  python stt.py audio.wav --language ru
-  python stt.py video.mkv --device cuda --words
-
-The GUI consumes versioned JSON Lines from --events, not CLI text.
+Long recordings go through the model's transcribe_longform: it segments the
+audio with its own VAD and transcribes the chunks itself. The --events mode
+prints JSON Lines for the GUI instead of human-readable text.
 """
 
 import argparse
@@ -26,6 +13,7 @@ import subprocess
 import sys
 import time
 import traceback
+import zlib
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,7 +24,7 @@ from model_download import MODEL_ID, MODEL_REVISION, prepare_model
 SCHEMA_VERSION = "1.0"
 
 
-# ------------------------------------------------------------------ helpers --
+# helpers
 
 def fmt_ts(seconds: float) -> str:
     """Seconds -> "HH:MM:SS" string."""
@@ -102,12 +90,15 @@ def sanitize_name(name: str) -> str:
     base = stem.split(".")[0].upper()
     if base in _WIN_RESERVED:
         stem = f"_{stem}"
-    if len(stem.encode("utf-8")) > 180:  # headroom below the 255-byte path limit
-        stem = f"{stem[:170]}~{abs(hash(stem)) % 100000}"
+    data = stem.encode("utf-8")
+    if len(data) > 180:  # headroom below the 255-byte path limit
+        # hash() is salted per process, so it cannot end up in a file name.
+        digest = f"{zlib.crc32(data):08x}"
+        stem = data[:170].decode("utf-8", "ignore") + f"~{digest}"
     return stem
 
 
-# ------------------------------------------------------------------ export --
+# json / markdown export
 
 def build_json(source: Path, duration: float, model_id: str, language: str,
                device: str, segments: list) -> dict:
@@ -159,7 +150,7 @@ def build_markdown(source: Path, duration: float, model_id: str,
     return "\n".join(lines)
 
 
-# ------------------------------------------------------------ recognition ----
+# recognition
 
 def load_model(factory, report: Reporter, **kwargs):
     """Download assets separately; model construction must stay offline."""
