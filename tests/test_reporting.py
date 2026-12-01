@@ -2,10 +2,17 @@ import unittest
 import io
 import json
 
-from reporting import LineBuffer, Reporter
+from reporting import LineBuffer, Reporter, format_duration
 
 
 class ReportingTests(unittest.TestCase):
+    def test_durations(self):
+        for seconds, expected in [(-1, "0 с"), (0, "0 с"), (59, "59 с"),
+                                  (60, "1 мин 0 с"), (125, "2 мин 5 с"),
+                                  (3661, "1 ч 1 мин 1 с")]:
+            with self.subTest(seconds=seconds):
+                self.assertEqual(format_duration(seconds), expected)
+
     def test_event_protocol(self):
         stream = io.StringIO()
         Reporter(True, stream).emit("completed", "Готово", json_path="имя и файл.json")

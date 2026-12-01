@@ -24,7 +24,7 @@ import sys
 import time
 from pathlib import Path
 
-from reporting import LineBuffer
+from reporting import LineBuffer, format_duration
 
 from PyQt6.QtCore import QProcess, QProcessEnvironment, QUrl, QTimer
 from PyQt6.QtGui import QDesktopServices
@@ -257,7 +257,7 @@ class MainWindow(QWidget):
             speed = SPEED_BY_DEVICE.get(self.device, 4.0)
             self.expected_sec = (self.duration / speed) * 1.05 + 1
             self._append_log(
-                f"Ориентировочное время распознавания: {self.expected_sec:.0f} с "
+                f"Ориентировочное время распознавания: {format_duration(self.expected_sec)} "
                 "(без скачивания и загрузки модели).")
         elif kind == "stage":
             self.stage_message = event["message"]
@@ -289,18 +289,18 @@ class MainWindow(QWidget):
     def _tick(self) -> None:
         elapsed = time.monotonic() - self.started_at
         if not self.recognize_started or self.expected_sec is None:
-            self.status.setText(f"{self.stage_message} Прошло {elapsed:.0f} с")
+            self.status.setText(f"{self.stage_message} Прошло {format_duration(elapsed)}")
             return
         self.elapsed_sec = time.monotonic() - self.stage_started_at
         pct = min(99, int(100 * self.elapsed_sec / self.expected_sec))
         self.progress.setValue(pct)
         remain = max(0, self.expected_sec - self.elapsed_sec)
         if remain > 0:
-            estimate = f"Осталось примерно {remain:.0f} с"
+            estimate = f"Осталось примерно {format_duration(remain)}"
         else:
             estimate = "Расчётное время превышено; распознавание продолжается"
         self.status.setText(
-            f"Распознавание… ≈{pct}% · Прошло {elapsed:.0f} с · {estimate}")
+            f"Распознавание… ≈{pct}% · Прошло {format_duration(elapsed)} · {estimate}")
         if time.monotonic() - self.last_message_at > 60:
             self.status.setText(self.status.text() +
                                 " · Новых сообщений от процесса нет; можно отменить.")
@@ -341,7 +341,7 @@ class MainWindow(QWidget):
         self.open_dir_btn.setEnabled(self.json_path is not None)
 
         elapsed = time.monotonic() - self.started_at
-        self.status.setText(f"Готово. Общее время выполнения: {elapsed:.0f} с.")
+        self.status.setText(f"Готово. Общее время выполнения: {format_duration(elapsed)}.")
         self.log.appendPlainText("— завершено успешно —")
 
     def _on_proc_error(self, err) -> None:

@@ -5,6 +5,18 @@ import json
 import sys
 
 
+def format_duration(seconds: float) -> str:
+    """Format a user-facing duration; machine values remain in seconds."""
+    total = max(0, round(seconds))
+    hours, remainder = divmod(total, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        return f"{hours} ч {minutes} мин {seconds} с"
+    if minutes:
+        return f"{minutes} мин {seconds} с"
+    return f"{seconds} с"
+
+
 class Reporter:
     """Write either human-readable messages or versioned JSON Lines."""
 

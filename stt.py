@@ -29,7 +29,7 @@ from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
-from reporting import Reporter
+from reporting import Reporter, format_duration
 
 MODEL_ID = "ai-sage/GigaAM-Multilingual-v2"
 SCHEMA_VERSION = "1.0"
@@ -181,7 +181,7 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
         device=device,
         fp16_encoder=fp16,
     ).eval()
-    report.emit("log", f"Модель загружена за {time.monotonic() - t0:.0f} с")
+    report.emit("log", f"Модель загружена за {format_duration(time.monotonic() - t0)}")
 
     report.emit("stage", "Распознавание (VAD и разбиение выполняются моделью)...",
                 stage="recognizing")
@@ -199,7 +199,8 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
 
     if elapsed:
         speed = duration / elapsed if duration else 0
-        report.emit("log", f"Готово за {elapsed:.0f} с ({speed:.1f}x реального времени)")
+        report.emit("log", f"Распознавание выполнено за {format_duration(elapsed)} "
+                    f"({speed:.1f}x реального времени)")
     return e2e, raw, device
 
 
@@ -288,7 +289,7 @@ def run(args, report: Reporter) -> None:
                                args.group_sec))
 
     elapsed = time.monotonic() - started_at
-    report.emit("log", f"Общее время выполнения: {elapsed:.0f} с")
+    report.emit("log", f"Общее время выполнения: {format_duration(elapsed)}")
     report.emit("completed", f"Результат: {json_path} и {md_path}",
                 json_path=str(json_path), md_path=str(md_path), elapsed_sec=elapsed)
 
