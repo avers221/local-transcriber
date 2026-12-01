@@ -16,8 +16,7 @@ Examples:
   python stt.py audio.wav --language ru
   python stt.py video.mkv --device cuda --words
 
-NOTE: stdout lines are part of the contract consumed by gui.py
-(see RESULT_LINE / DEVICE_LINE there); change them carefully.
+The GUI consumes versioned JSON Lines from --events, not CLI text.
 """
 
 import argparse
@@ -25,8 +24,12 @@ import json
 import subprocess
 import sys
 import time
+import traceback
+from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
+
+from reporting import Reporter
 
 MODEL_ID = "ai-sage/GigaAM-Multilingual-v2"
 SCHEMA_VERSION = "1.0"
@@ -52,9 +55,10 @@ def probe_duration(path: Path) -> float:
         str(path),
     ]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+        out = subprocess.run(cmd, capture_output=True, text=True, check=True,
+                             timeout=30).stdout
         return float(out.strip().splitlines()[0])
-    except (subprocess.CalledProcessError, ValueError, IndexError):
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
         raise SystemExit(
             f"Ошибка: не удалось прочитать аудио в '{path}'. "
             "Проверьте, что файл существует, содержит аудиодорожку "
@@ -157,18 +161,19 @@ def build_markdown(source: Path, duration: float, model_id: str,
 # ------------------------------------------------------------ recognition ----
 
 def transcribe(path: Path, language: str, device: str, fp16: bool,
-               words: bool, duration: float) -> tuple:
+                words: bool, duration: float, report: Reporter) -> tuple:
     """Runs the model; returns (e2e segments, raw segments, device)."""
     import torch
     from transformers import AutoModel
 
     if device == "auto":
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        print(f"Устройство: {device}")
+    report.emit("device", f"Устройство: {device}", device=device)
     if device == "cpu" and fp16:
         fp16 = False
 
-    print(f"Загрузка модели {MODEL_ID} (первый запуск скачивает ~1,6 ГБ)...")
+    report.emit("stage", f"Загрузка модели {MODEL_ID} (первый запуск скачивает ~1,6 ГБ)...",
+                stage="model_loading")
     t0 = time.time()
     model = AutoModel.from_pretrained(
         MODEL_ID,
@@ -176,9 +181,10 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
         device=device,
         fp16_encoder=fp16,
     ).eval()
-    print(f"Модель загружена за {time.time() - t0:.0f} с")
+    report.emit("log", f"Модель загружена за {time.time() - t0:.0f} с")
 
-    print("Распознавание (VAD и разбиение выполняются моделью)...")
+    report.emit("stage", "Распознавание (VAD и разбиение выполняются моделью)...",
+                stage="recognizing")
     t0 = time.time()
     result = model.transcribe_longform(str(path), language=language,
                                        word_timestamps=words)
@@ -193,7 +199,7 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
 
     if elapsed:
         speed = duration / elapsed if duration else 0
-        print(f"Готово за {elapsed:.0f} с ({speed:.1f}x реального времени)")
+        report.emit("log", f"Готово за {elapsed:.0f} с ({speed:.1f}x реального времени)")
     return e2e, raw, device
 
 
@@ -212,8 +218,24 @@ def main() -> None:
     ap.add_argument("--group-sec", type=int, default=120,
                     help="длительность абзаца в Markdown, секунд (по умолчанию 120)")
     ap.add_argument("--no-raw", action="store_true",
-                    help="не сохранять необработанный текст (raw) в JSON")
+                     help="не сохранять необработанный текст (raw) в JSON")
+    ap.add_argument("--events", action="store_true",
+                    help="события JSON Lines в stdout; диагностика в stderr")
     args = ap.parse_args()
+    report = Reporter(args.events)
+    # Third-party prints must never corrupt the machine-readable stream.
+    try:
+        with redirect_stdout(sys.stderr if args.events else sys.stdout):
+            run(args, report)
+    except (Exception, SystemExit) as exc:
+        report.emit("error", str(exc) or type(exc).__name__)
+        if isinstance(exc, Exception):
+            traceback.print_exc(file=sys.stderr)
+        raise SystemExit(1)
+
+
+def run(args, report: Reporter) -> None:
+    report.emit("stage", "Подготовка: проверка аудиофайла…", stage="preparing")
 
     src = args.input.resolve()
     if not src.is_file():
@@ -222,10 +244,13 @@ def main() -> None:
         raise SystemExit("Ошибка: на вход нужен аудио- или видеофайл, не JSON/MD.")
 
     duration = probe_duration(src)
-    print(f"Файл: {src.name}, длительность {fmt_ts(duration)}")
+    report.emit("source", f"Файл: {src.name}, длительность {fmt_ts(duration)}",
+                duration_sec=duration)
+    report.emit("stage", "Подготовка библиотек распознавания…", stage="initializing")
 
     e2e, raw, device = transcribe(src, args.language, args.device,
-                                  fp16=True, words=args.words, duration=duration)
+                                  fp16=True, words=args.words, duration=duration,
+                                  report=report)
 
     segments = []
     for i, seg in enumerate(e2e):
@@ -246,7 +271,9 @@ def main() -> None:
         segments.append(item)
 
     if not segments:
-        print("Предупреждение: речь в записи не найдена (или весь файл — тишина).")
+        report.emit("warning", "Предупреждение: речь в записи не найдена (или весь файл — тишина).")
+
+    report.emit("stage", "Сохранение результатов…", stage="saving")
 
     json_path, md_path = output_paths_for(src)
     out_dir = json_path.parent
@@ -259,8 +286,9 @@ def main() -> None:
         f.write(build_markdown(src, duration, MODEL_ID, segments,
                                args.group_sec))
 
-    print(f"Сегментов: {len(segments)}")
-    print(f"Результат: {json_path} и {md_path}")
+    report.emit("log", f"Сегментов: {len(segments)}")
+    report.emit("completed", f"Результат: {json_path} и {md_path}",
+                json_path=str(json_path), md_path=str(md_path))
 
 
 if __name__ == "__main__":

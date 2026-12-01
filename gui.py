@@ -15,13 +15,13 @@ Flow:
   4. "Отмена" kills the child process; 5. on completion — buttons to
   open the JSON / Markdown / result folder.
 
-NOTE: stdout strings of stt.py are part of the contract
-(RESULT_LINE / DEVICE_LINE below); the UI itself is in Russian on purpose.
+The child uses versioned JSON Lines events; stderr contains diagnostics.
+The UI itself is in Russian on purpose.
 """
 
-import re
-import subprocess
+import json
 import sys
+import time
 from pathlib import Path
 
 from reporting import LineBuffer
@@ -40,25 +40,10 @@ STT_SCRIPT = Path(__file__).resolve().parent / "stt.py"
 # Progress is therefore approximate and marked with "≈".
 SPEED_BY_DEVICE = {"cuda": 10.0, "cpu": 4.0}
 
-RESULT_LINE = re.compile(r"^Результат: (.+) и (.+)$", re.MULTILINE)
-DEVICE_LINE = re.compile(r"^Устройство: (\w+)$", re.MULTILINE)
-
 FILE_FILTER = (
     "Аудио и видео (*.mp4 *.mkv *.mov *.webm *.avi *.wav *.mp3 *.flac "
     "*.m4a *.ogg *.aac *.opus *.wma);;Все файлы (*)"
 )
-
-
-def probe_duration(path: Path) -> float:
-    """Recording duration in seconds (ffprobe), for progress estimation."""
-    cmd = [
-        "ffprobe", "-v", "error", "-select_streams", "a:0",
-        "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1", str(path),
-    ]
-    out = subprocess.run(cmd, capture_output=True, text=True,
-                         check=True, timeout=30).stdout
-    return float(out.strip().splitlines()[0])
 
 
 class MainWindow(QWidget):
@@ -73,13 +58,18 @@ class MainWindow(QWidget):
         self.output_lines: list[str] = []
         self.stdout_buffer = LineBuffer()
         self.stderr_buffer = LineBuffer()
-        self.recognize_started = False   # saw the "Распознавание" stdout line
+        self.recognize_started = False
         self.elapsed_sec = 0.0
         self.expected_sec: float | None = None
         self.device = "cpu"
         self.json_path: Path | None = None
         self.md_path: Path | None = None
         self.duration = 0.0
+        self.started_at = 0.0
+        self.stage_started_at = 0.0
+        self.last_message_at = 0.0
+        self.stage_message = ""
+        self.completed = False
 
         # --- file picker row ------------------------------------------------
         self.file_edit = QLineEdit()
@@ -187,15 +177,6 @@ class MainWindow(QWidget):
                                 "На вход нужен аудио- или видеофайл, "
                                 "а не JSON/Markdown.")
             return
-        try:
-            self.duration = probe_duration(src)
-        except Exception:
-            QMessageBox.critical(
-                self, "Не удалось прочитать аудио",
-                "ffprobe не смог прочитать файл. Проверьте, что он "
-                "содержит аудиодорожку и что ffmpeg/ffprobe установлены.")
-            return
-
         self._set_running(True)
         self.log.clear()
         self.output_lines = []
@@ -206,9 +187,13 @@ class MainWindow(QWidget):
         self.elapsed_sec = 0.0
         self.expected_sec = None
         self.json_path = self.md_path = None
-        self.progress.setValue(0)
-        self.status.setText(
-            f"Запуск… Длительность записи: {self.duration / 60:.0f} мин.")
+        self.completed = False
+        self.device = "cpu"
+        self.started_at = self.stage_started_at = self.last_message_at = time.monotonic()
+        self.stage_message = "Запуск процесса…"
+        self.progress.setRange(0, 0)
+        self.status.setText(self.stage_message)
+        self.timer.start()
 
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONUTF8", "1")        # uniform stdout encoding
@@ -220,6 +205,7 @@ class MainWindow(QWidget):
         self.proc.setArguments([
             "-u", str(STT_SCRIPT), str(src),
             "--language", self.lang_combo.currentData(),
+            "--events",
         ])
         self.proc.readyReadStandardOutput.connect(self._on_stdout)
         self.proc.readyReadStandardError.connect(self._on_stderr)
@@ -231,7 +217,7 @@ class MainWindow(QWidget):
         if self.proc is not None:
             self.cancelled = True
             self.proc.kill()
-        self._set_running(False)
+        self.cancel_btn.setEnabled(False)
         self.status.setText("Отменено. Частичный результат не сохраняется "
                             "(см. README, раздел об ограничениях).")
 
@@ -246,22 +232,43 @@ class MainWindow(QWidget):
         for line in self.stdout_buffer.feed(data, final):
             if not line.strip():
                 continue
-            self.output_lines.append(line)
-            self.log.appendPlainText(line)
+            try:
+                event = json.loads(line)
+                if not isinstance(event, dict) or event.get("v") != 1:
+                    raise ValueError("Unsupported event")
+                self._on_event(event)
+            except (ValueError, TypeError, KeyError):
+                self._append_log(f"Некорректное событие процесса: {line}")
 
-            m = DEVICE_LINE.match(line)
-            if m:
-                self.device = m.group(1)
+    def _append_log(self, message: str) -> None:
+        self.last_message_at = time.monotonic()
+        self.output_lines.append(message)
+        self.output_lines = self.output_lines[-100:]
+        self.log.appendPlainText(message)
 
-            if line.startswith("Распознавание"):
-                # this is where the actual clock starts
-                self.recognize_started = True
+    def _on_event(self, event: dict) -> None:
+        self._append_log(event.get("message", ""))
+        kind = event.get("event")
+        if kind == "source":
+            self.duration = float(event["duration_sec"])
+        elif kind == "device":
+            self.device = event["device"]
+        elif kind == "stage":
+            self.stage_message = event["message"]
+            self.stage_started_at = time.monotonic()
+            self.recognize_started = event["stage"] == "recognizing"
+            if self.recognize_started:
                 speed = SPEED_BY_DEVICE.get(self.device, 4.0)
                 self.expected_sec = (self.duration / speed) * 1.05 + 1
-                self.status.setText(
-                    "Распознавание… Прогресс приблизительный (≈). "
-                    "Первый запуск дополнительно скачивает модель (~1,6 ГБ).")
-                self.timer.start()
+                self.progress.setRange(0, 100)
+                self.progress.setValue(0)
+            else:
+                self.progress.setRange(0, 0)
+            self.status.setText(self.stage_message)
+        elif kind == "completed":
+            self.json_path = Path(event["json_path"])
+            self.md_path = Path(event["md_path"])
+            self.completed = True
 
     def _on_stderr(self) -> None:
         if self.proc is None:
@@ -271,18 +278,23 @@ class MainWindow(QWidget):
     def _consume_stderr(self, data: bytes, final: bool = False) -> None:
         for line in self.stderr_buffer.feed(data, final):
             if line.strip():
-                self.log.appendPlainText(line)
+                self._append_log(line)
 
     def _tick(self) -> None:
+        elapsed = time.monotonic() - self.started_at
         if not self.recognize_started or self.expected_sec is None:
+            self.status.setText(f"{self.stage_message} Прошло {elapsed:.0f} с")
             return
-        self.elapsed_sec += 1
+        self.elapsed_sec = time.monotonic() - self.stage_started_at
         pct = min(99, int(100 * self.elapsed_sec / self.expected_sec))
         self.progress.setValue(pct)
         remain = max(0, self.expected_sec - self.elapsed_sec)
         mm, ss = divmod(int(remain), 60)
         self.status.setText(
             f"Распознавание… ≈{pct}% (осталось порядка {mm}:{ss:02d})")
+        if time.monotonic() - self.last_message_at > 60:
+            self.status.setText(self.status.text() +
+                                " · Новых сообщений от процесса нет; можно отменить.")
 
     # ------------------------------------------------------------- finishing --
 
@@ -293,8 +305,11 @@ class MainWindow(QWidget):
         self._consume_stderr(b"", final=True)
         self.timer.stop()
         code = self.proc.exitCode() if self.proc else 1
+        if self.proc:
+            self.proc.deleteLater()
         self.proc = None
         self._set_running(False)
+        self.progress.setRange(0, 100)
 
         if self.cancelled:
             # user-cancelled run: exit code is nonzero by definition,
@@ -302,9 +317,9 @@ class MainWindow(QWidget):
             self.progress.setValue(0)
             return
 
-        if code != 0:
+        if code != 0 or not self.completed:
             self.progress.setValue(0)
-            tail = "\n".join(self.output_lines[-5:])
+            tail = "\n".join(self.output_lines[-12:])
             self.status.setText("Ошибка. Подробности — в логе ниже.")
             QMessageBox.critical(self, "Распознавание не завершено",
                                  "Процесс завершился с ошибкой.\n\n"
@@ -312,11 +327,6 @@ class MainWindow(QWidget):
             return
 
         self.progress.setValue(100)
-        text = "\n".join(self.output_lines)
-        m = RESULT_LINE.search(text)
-        if m:
-            self.json_path = Path(m.group(1).strip())
-            self.md_path = Path(m.group(2).strip())
         self.open_json_btn.setEnabled(self.json_path is not None)
         self.open_md_btn.setEnabled(self.md_path is not None)
         self.open_dir_btn.setEnabled(self.json_path is not None)
@@ -331,6 +341,12 @@ class MainWindow(QWidget):
     def _on_proc_error(self, err) -> None:
         if err == QProcess.ProcessError.Crashed:
             return  # already handled in cancel()/_on_finished
+        self._set_running(False)
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        if self.proc:
+            self.proc.deleteLater()
+            self.proc = None
         self.status.setText("Не удалось запустить процесс распознавания.")
         QMessageBox.critical(self, "Ошибка запуска",
                              "Не удалось запустить stt.py.\n"
@@ -344,6 +360,9 @@ class MainWindow(QWidget):
         self.browse_btn.setEnabled(not running)
         self.lang_combo.setEnabled(not running)
         self.cancel_btn.setEnabled(running)
+        if running:
+            for button in (self.open_json_btn, self.open_md_btn, self.open_dir_btn):
+                button.setEnabled(False)
         if not running:
             self.timer.stop()
 

@@ -1,5 +1,6 @@
 import os
 import unittest
+import json
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -20,6 +21,24 @@ class GuiTests(unittest.TestCase):
         window.resize(window.width(), window.height() + 200)
         self.app.processEvents()
         self.assertGreater(window.log.height(), before + 150)
+        window.close()
+
+    def test_fragmented_events_and_stderr(self):
+        window = MainWindow()
+        events = [
+            {"v": 1, "event": "device", "device": "cuda", "message": "Устройство: cuda"},
+            {"v": 1, "event": "completed", "message": "Готово",
+             "json_path": "/tmp/имя и файл.json", "md_path": "/tmp/имя и файл.md"},
+        ]
+        data = "\n".join(json.dumps(e, ensure_ascii=False) for e in events).encode()
+        for byte in data:
+            window._consume_stdout(bytes([byte]))
+        window._consume_stdout(b"", final=True)
+        window._consume_stderr("Ошибка модели".encode(), final=True)
+        self.assertEqual(window.device, "cuda")
+        self.assertTrue(window.completed)
+        self.assertEqual(window.json_path.name, "имя и файл.json")
+        self.assertIn("Ошибка модели", window.output_lines)
         window.close()
 
 

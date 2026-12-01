@@ -101,10 +101,10 @@ bump `schema_version` — downstream consumers (the LLM stage) depend on it.
   99% until the process exits. Do not present it as exact progress.
 - `cancelled` flag: a user-cancelled run exits with a nonzero code; the GUI
   must not show the error dialog in that case (this was a real bug once).
-- GUI parses CLI stdout. The contract is the exact line
-  `Результат: <json path> и <md path>` plus `Устройство: <device>`. If you
-  change those strings in `stt.py`, update `RESULT_LINE` / `DEVICE_LINE`
-  regexes in `gui.py` in the same commit.
+- GUI consumes `--events`: versioned JSON Lines (`v: 1`) on stdout.
+  Events include `stage`, `source`, `device`, `log`, `warning`, `error`,
+  and `completed` (with separate JSON/Markdown paths). Third-party output
+  and tracebacks go to stderr. CLI text is no longer a GUI protocol.
 - While running, everything is disabled except Cancel.
 
 ## Conventions
@@ -157,7 +157,7 @@ builds); the tool falls back to CPU automatically.
 1. `python stt.py example/lecture_example.wav` still reproduces the
    reference transcript.
 2. `python -m py_compile stt.py gui.py` passes.
-3. Any stdout-string change is paired with the GUI regex update.
+3. Any event-protocol change is paired with the GUI consumer update.
 4. Output layout and JSON schema are unchanged (or `schema_version` bumped
    and README updated).
 5. README.md is updated together with the behavior it describes.

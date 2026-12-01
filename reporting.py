@@ -1,6 +1,21 @@
 """Small, dependency-free helpers shared by the CLI and its clients."""
 
 import codecs
+import json
+import sys
+
+
+class Reporter:
+    """Write either human-readable messages or versioned JSON Lines."""
+
+    def __init__(self, events=False, stream=None):
+        self.events = events
+        self.stream = stream if stream is not None else sys.stdout
+
+    def emit(self, event, message, **fields):
+        text = (json.dumps({"v": 1, "event": event, "message": message, **fields},
+                           ensure_ascii=False) if self.events else message)
+        print(text, file=self.stream, flush=True)
 
 
 class LineBuffer:
