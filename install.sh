@@ -25,6 +25,23 @@ die() {
     exit 1
 }
 
+# ------------------------------------------------------------- ffmpeg -------
+
+OS="$(uname -s)"
+echo "== Проверка ffmpeg и ffprobe"
+if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+    echo "  Нужны ffmpeg и ffprobe в PATH. Окружение пока не изменено."
+    if [ "$OS" = Darwin ]; then
+        echo "  Установите: brew install ffmpeg"
+    else
+        echo "  Debian/Ubuntu: sudo apt install ffmpeg"
+        echo "  Fedora: установите FFmpeg из репозиториев вашего дистрибутива."
+        echo "  Arch Linux: sudo pacman -S ffmpeg"
+    fi
+    die "установите FFmpeg самостоятельно и повторите установку."
+fi
+echo "  ffmpeg и ffprobe найдены — ОК."
+
 # ---------------------------------------------------------------- Python ----
 
 echo "== Поиск Python 3.10+"
@@ -70,7 +87,6 @@ case "${1:-}" in
     *) die "неизвестный аргумент '$1' (доступны --cpu и --cuda)" ;;
 esac
 
-OS="$(uname -s)"
 if [ "$MODE" = auto ]; then
     if [ "$OS" = Darwin ]; then
         MODE=cpu
@@ -122,21 +138,6 @@ from PyQt6 import QtCore  # proves the Qt native libraries load
 print(f"  torch {torch.__version__}, transformers {transformers.__version__} — ОК")
 print(f"  CUDA доступна: {torch.cuda.is_available()}")
 EOF
-
-# ------------------------------------------------------------- ffmpeg -------
-
-echo "== Проверка ffmpeg"
-if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
-    echo "  ffmpeg и ffprobe найдены — ОК."
-else
-    echo "  ВНИМАНИЕ: ffmpeg/ffprobe не найдены в PATH — без них транскрибация не заработает."
-    if [ "$OS" = Darwin ]; then
-        echo "    Установите: brew install ffmpeg"
-    else
-        echo "    Установите: sudo apt install ffmpeg   (Debian/Ubuntu)"
-        echo "    или эквивалент вашего дистрибутива, затем запустите скрипт ещё раз."
-    fi
-fi
 
 # ----------------------------------------------------------------- done ------
 

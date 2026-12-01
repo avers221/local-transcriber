@@ -23,13 +23,22 @@
 
 **FFmpeg:**
 
-- Windows: `winget install ffmpeg` или скачать сборку с ffmpeg.org и добавить в PATH.
+- Windows: `winget install --id Gyan.FFmpeg -e` или скачать сборку с ffmpeg.org и добавить в PATH. Затем открыть новый терминал.
 - Linux: `sudo apt install ffmpeg` (Debian/Ubuntu) или эквивалент.
 - macOS: `brew install ffmpeg`.
 
 Проверка: `ffmpeg -version` и `ffprobe -version` должны выполняться в терминале.
 
 ## 2. Установка
+
+Автоматическая установка ядра и GUI: `./install.sh` (Linux/macOS) или
+`install.bat` (Windows). Скрипт сначала проверяет наличие **ffmpeg и ffprobe**;
+если их нет, выводит инструкцию и завершается до создания `.venv` и скачивания
+зависимостей. Системные пакеты автоматически не устанавливаются.
+Для принудительного выбора PyTorch доступны `--cpu` и `--cuda`.
+Запуск после установки: `./run.sh` или `run.bat`.
+
+Ручная установка:
 
 В каталоге проекта создать виртуальное окружение и поставить зависимости.
 

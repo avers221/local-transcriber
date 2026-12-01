@@ -21,6 +21,13 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 set "MODE=auto"
 
+rem ---- check FFmpeg before changing the environment -------------------------
+where ffmpeg >nul 2>nul
+if errorlevel 1 goto :no_ffmpeg
+where ffprobe >nul 2>nul
+if errorlevel 1 goto :no_ffmpeg
+echo   ffmpeg и ffprobe найдены — ОК.
+
 rem ---- locate Python 3.10+ -------------------------------------------------
 set "PYCMD="
 py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>nul
@@ -90,18 +97,6 @@ echo   Проверяю установку…
 "%VPY%" -c "import torch, transformers, soundfile, sentencepiece, omegaconf, tqdm; from PyQt6 import QtCore; print('   torch', torch.__version__, '— ОК; CUDA доступна:', torch.cuda.is_available())"
 if errorlevel 1 goto :verify_fail
 
-rem ---- ffmpeg ---------------------------------------------------------------
-where ffmpeg >nul 2>nul
-if errorlevel 1 goto :no_ffmpeg
-where ffprobe >nul 2>nul
-if errorlevel 1 goto :no_ffmpeg
-echo   ffmpeg и ffprobe найдены — ОК.
-goto :final
-:no_ffmpeg
-echo   ВНИМАНИЕ: ffmpeg не найден в PATH — без него транскрибация не заработает.
-echo   Установите:  winget install ffmpeg
-echo   (или сборка с ffmpeg.org, добавить в PATH), затем запустите скрипт ещё раз.
-
 :final
 echo.
 echo   Готово! Установка завершена.
@@ -109,6 +104,14 @@ echo   Запуск графической оболочки:  run.bat
 echo   Модель (~1,6 ГБ) скачается автоматически при первом распознавании.
 pause
 exit /b 0
+
+:no_ffmpeg
+echo   Нужны ffmpeg и ffprobe в PATH. Окружение пока не изменено.
+echo   Установите: winget install --id Gyan.FFmpeg -e
+echo   Или скачайте сборку с ffmpeg.org и добавьте каталог bin в PATH.
+echo   Откройте новый терминал и повторите install.bat.
+pause
+exit /b 1
 
 :venv_fail
 echo   Не удалось создать .venv — см. сообщения выше.
