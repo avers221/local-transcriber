@@ -7,21 +7,21 @@ Cancel kills the child; a completed run opens the JSON/Markdown in the
 system's default applications.
 """
 
-import json
 import sys
 import time
 from pathlib import Path
 
-from reporting import (InferenceEta, LineBuffer, explain_download_warning,
+from reporting import (InferenceEta, explain_download_warning,
                        format_download, format_duration)
 
-from PyQt6.QtCore import QProcess, QProcessEnvironment, QUrl, QTimer
+from PyQt6.QtCore import QUrl, QTimer
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
     QVBoxLayout, QWidget,
 )
+from transcription_runner import TranscriptionRunner
 
 STT_SCRIPT = Path(__file__).resolve().parent / "stt.py"
 
@@ -38,11 +38,13 @@ class MainWindow(QWidget):
         self.setMinimumWidth(640)
         self.resize(800, 560)
 
-        self.proc: QProcess | None = None
-        self.cancelled = False
+        self.runner = TranscriptionRunner(self)
+        self.runner.event_received.connect(self._on_event)
+        self.runner.invalid_event.connect(self._on_invalid_event)
+        self.runner.stderr_line.connect(self._on_stderr_line)
+        self.runner.finished.connect(self._on_finished)
+        self.runner.failed_to_start.connect(self._on_proc_error)
         self.output_lines: list[str] = []
-        self.stdout_buffer = LineBuffer()
-        self.stderr_buffer = LineBuffer()
         self.warning_explanations: set[str] = set()
         self.recognize_started = False
         self.device = "cpu"
@@ -170,10 +172,7 @@ class MainWindow(QWidget):
         self.technical_log.clear()
         self.details_toggle.setText("Технические подробности")
         self.output_lines = []
-        self.stdout_buffer = LineBuffer()
-        self.stderr_buffer = LineBuffer()
         self.warning_explanations.clear()
-        self.cancelled = False
         self.recognize_started = False
         self.json_path = self.md_path = None
         self.completed = False
@@ -192,51 +191,19 @@ class MainWindow(QWidget):
             "1,6 ГБ с Hugging Face. Нужен интернет; аудиофайл никуда не отправляется.")
         self.timer.start()
 
-        env = QProcessEnvironment.systemEnvironment()
-        env.insert("PYTHONUTF8", "1")        # uniform stdout encoding
-        env.insert("PYTHONIOENCODING", "utf-8")
-
-        self.proc = QProcess(self)
-        self.proc.setProcessEnvironment(env)
-        self.proc.setProgram(sys.executable)
-        self.proc.setArguments([
-            "-u", str(STT_SCRIPT), str(src),
-            "--language", self.lang_combo.currentData(),
-            "--events",
-        ])
-        self.proc.readyReadStandardOutput.connect(self._on_stdout)
-        self.proc.readyReadStandardError.connect(self._on_stderr)
-        self.proc.finished.connect(self._on_finished)
-        self.proc.errorOccurred.connect(self._on_proc_error)
-        self.proc.start()
+        self.runner.start(STT_SCRIPT, src, self.lang_combo.currentData())
 
     def cancel(self) -> None:
         self.timer.stop()
-        if self.proc is not None:
-            self.cancelled = True
-            self.proc.kill()
+        self.runner.cancel()
         self.cancel_btn.setEnabled(False)
         self.status.setText("Отменено. Частичный результат не сохраняется "
                             "(см. README, раздел об ограничениях).")
 
     # child process output
 
-    def _on_stdout(self) -> None:
-        if self.proc is None:
-            return
-        self._consume_stdout(bytes(self.proc.readAllStandardOutput()))
-
-    def _consume_stdout(self, data: bytes, final: bool = False) -> None:
-        for line in self.stdout_buffer.feed(data, final):
-            if not line.strip():
-                continue
-            try:
-                event = json.loads(line)
-                if not isinstance(event, dict) or event.get("v") != 1:
-                    raise ValueError("Unsupported event")
-                self._on_event(event)
-            except (ValueError, TypeError, KeyError):
-                self._append_log(f"Некорректное событие процесса: {line}")
+    def _on_invalid_event(self, line: str) -> None:
+        self._append_log(f"Некорректное событие процесса: {line}")
 
     def _append_log(self, message: str) -> None:
         self.last_message_at = time.monotonic()
@@ -329,23 +296,16 @@ class MainWindow(QWidget):
             self.md_path = Path(event["md_path"])
             self.completed = True
 
-    def _on_stderr(self) -> None:
-        if self.proc is None:
-            return
-        self._consume_stderr(bytes(self.proc.readAllStandardError()))
-
-    def _consume_stderr(self, data: bytes, final: bool = False) -> None:
-        for line in self.stderr_buffer.feed(data, final):
-            if line.strip():
-                self.technical_log.appendPlainText(line)
-                self.details_toggle.setText("Технические подробности (есть сообщения)")
-                self.output_lines.append(line)
-                self.output_lines = self.output_lines[-100:]
-                self.last_message_at = time.monotonic()
-                explanation = explain_download_warning(line)
-                if explanation and explanation not in self.warning_explanations:
-                    self.warning_explanations.add(explanation)
-                    self._append_log(explanation)
+    def _on_stderr_line(self, line: str) -> None:
+        self.technical_log.appendPlainText(line)
+        self.details_toggle.setText("Технические подробности (есть сообщения)")
+        self.output_lines.append(line)
+        self.output_lines = self.output_lines[-100:]
+        self.last_message_at = time.monotonic()
+        explanation = explain_download_warning(line)
+        if explanation and explanation not in self.warning_explanations:
+            self.warning_explanations.add(explanation)
+            self._append_log(explanation)
 
     def _tick(self) -> None:
         elapsed = time.monotonic() - self.started_at
@@ -362,21 +322,13 @@ class MainWindow(QWidget):
 
     # finishing
 
-    def _on_finished(self) -> None:
-        self._on_stdout()
-        self._on_stderr()
-        self._consume_stdout(b"", final=True)
-        self._consume_stderr(b"", final=True)
+    def _on_finished(self, code: int, cancelled: bool) -> None:
         self.timer.stop()
-        code = self.proc.exitCode() if self.proc else 1
-        if self.proc:
-            self.proc.deleteLater()
-        self.proc = None
         self._set_running(False)
         self.progress.setRange(0, 100)
         self.progress.setFormat("%p%")
 
-        if self.cancelled:
+        if cancelled:
             # user-cancelled run: exit code is nonzero by definition,
             # this is not an error — messages were already set in cancel()
             self.progress.setValue(0)
@@ -400,15 +352,10 @@ class MainWindow(QWidget):
         self.status.setText(f"Готово. Общее время выполнения: {format_duration(elapsed)}.")
         self.log.appendPlainText("— завершено успешно —")
 
-    def _on_proc_error(self, err) -> None:
-        if err == QProcess.ProcessError.Crashed:
-            return  # already handled in cancel()/_on_finished
+    def _on_proc_error(self) -> None:
         self._set_running(False)
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
-        if self.proc:
-            self.proc.deleteLater()
-            self.proc = None
         self.status.setText("Не удалось запустить процесс распознавания.")
         QMessageBox.critical(self, "Ошибка запуска",
                              "Не удалось запустить stt.py.\n"

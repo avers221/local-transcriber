@@ -119,9 +119,9 @@ class GuiTests(unittest.TestCase):
         ]
         data = "\n".join(json.dumps(e, ensure_ascii=False) for e in events).encode()
         for byte in data:
-            window._consume_stdout(bytes([byte]))
-        window._consume_stdout(b"", final=True)
-        window._consume_stderr("Ошибка модели".encode(), final=True)
+            window.runner.consume_stdout(bytes([byte]))
+        window.runner.consume_stdout(b"", final=True)
+        window.runner.consume_stderr("Ошибка модели".encode(), final=True)
         self.assertEqual(window.device, "cuda")
         self.assertTrue(window.completed)
         self.assertEqual(window.json_path.name, "имя и файл.json")
@@ -131,7 +131,7 @@ class GuiTests(unittest.TestCase):
     def test_warning_explanation_is_not_repeated(self):
         window = MainWindow()
         line = b"cache-system uses symlinks by default\n"
-        window._consume_stderr(line + line)
+        window.runner.consume_stderr(line + line)
         self.assertEqual(window.log.toPlainText().count("Предупреждение, не ошибка"), 1)
         self.assertNotIn("cache-system", window.log.toPlainText())
         self.assertEqual(window.technical_log.toPlainText().count("cache-system"), 2)
@@ -182,8 +182,8 @@ time.sleep(0.5)
 print(json.dumps({"v": 1, "event": "completed", "message": "done",
                   "json_path": "result.json", "md_path": "result.md"}), flush=True)
 ''')
-            output = QSignalSpy(window.proc.readyReadStandardOutput)
-            finished = QSignalSpy(window.proc.finished)
+            output = QSignalSpy(window.runner.process.readyReadStandardOutput)
+            finished = QSignalSpy(window.runner.process.finished)
             self.assertTrue(output.wait(5000))
             self.assertIn("streaming", window.log.toPlainText())
             self.assertEqual(len(finished), 0)
@@ -197,8 +197,8 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
         with tempfile.TemporaryDirectory() as directory, \
                 patch("gui.QMessageBox.critical") as critical:
             window = self._start_worker(directory, "import time; time.sleep(30)")
-            started = QSignalSpy(window.proc.started)
-            finished = QSignalSpy(window.proc.finished)
+            started = QSignalSpy(window.runner.process.started)
+            finished = QSignalSpy(window.runner.process.finished)
             self.assertTrue(started.wait(5000))
             window.cancel()
             self.assertFalse(window.start_btn.isEnabled())
@@ -212,7 +212,7 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
                 patch("gui.QMessageBox.critical") as critical:
             window = self._start_worker(directory,
                                         'import sys; print("model failed", file=sys.stderr); sys.exit(1)')
-            finished = QSignalSpy(window.proc.finished)
+            finished = QSignalSpy(window.runner.process.finished)
             self.assertTrue(finished.wait(5000))
             self.assertIn("model failed", critical.call_args.args[2])
             self.assertEqual(window.progress.value(), 0)
