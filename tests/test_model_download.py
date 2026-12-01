@@ -10,8 +10,9 @@ from unittest.mock import patch
 from huggingface_hub import file_download
 from huggingface_hub.errors import LocalEntryNotFoundError
 
-from model_download import MODEL_FILES, MODEL_REVISION, download_progress, prepare_model
-from reporting import Reporter
+from stt_app.model_download import (MODEL_FILES, MODEL_REVISION, download_progress,
+                                    prepare_model)
+from stt_app.reporting import Reporter
 
 
 class DownloadTests(unittest.TestCase):

@@ -8,11 +8,11 @@
 Офлайн-транскрибация аудио и видео в JSON + Markdown. Основной сценарий —
 лекции, чтобы потом отдать текст в LLM (этот этап сюда не входит).
 
-- `stt.py` — распознавание и CLI. Здесь вся логика.
+- `stt.py` — точка входа CLI и сценарий распознавания.
 - `gui.py` — PyQt6, тонкая обёртка. Запускает `python stt.py <файл> --events`
   как `QProcess` и читает события. Модель не импортирует и не должна.
-- `reporting.py` — `Reporter`, JSON Lines, ETA, разбор потока.
-- `model_download.py` — загрузка файлов модели.
+- `stt_app/` — внутренние модули: `reporting.py` (события, ETA и разбор
+  потока), `model_download.py` и адаптеры прогресса, `transcription_runner.py`.
 - `install.sh` / `install.bat` — создают `.venv`, выбирают сборку PyTorch
   (CUDA-колёса с `download.pytorch.org`, если есть NVIDIA; CPU в остальных
   случаях; `--cpu` / `--cuda` форсируют), ставят оба requirements и проверяют

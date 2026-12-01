@@ -2,7 +2,8 @@ import unittest
 import io
 import json
 
-from reporting import LineBuffer, Reporter, explain_download_warning, format_duration
+from stt_app.reporting import (LineBuffer, Reporter, explain_download_warning,
+                               format_duration)
 
 
 class ReportingTests(unittest.TestCase):

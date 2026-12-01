@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from model_download import MODEL_REVISION
-from reporting import Reporter
+from stt_app.model_download import MODEL_REVISION
+from stt_app.reporting import Reporter
 from stt import load_model, probe_duration, sanitize_name, transcribe_with_progress
 
 

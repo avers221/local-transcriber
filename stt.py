@@ -19,9 +19,9 @@ from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
 
-from reporting import Reporter, format_duration
-from model_download import MODEL_ID, MODEL_REVISION, prepare_model
-from gigaam_progress import transcribe_with_progress
+from stt_app.reporting import Reporter, format_duration
+from stt_app.model_download import MODEL_ID, MODEL_REVISION, prepare_model
+from stt_app.gigaam_progress import transcribe_with_progress
 
 SCHEMA_VERSION = "1.0"
 

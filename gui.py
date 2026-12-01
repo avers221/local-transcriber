@@ -11,8 +11,8 @@ import sys
 import time
 from pathlib import Path
 
-from reporting import (InferenceEta, explain_download_warning,
-                       format_download, format_duration)
+from stt_app.reporting import (InferenceEta, explain_download_warning,
+                               format_download, format_duration)
 
 from PyQt6.QtCore import QUrl, QTimer
 from PyQt6.QtGui import QDesktopServices
@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
     QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
     QVBoxLayout, QWidget,
 )
-from transcription_runner import TranscriptionRunner
+from stt_app.transcription_runner import TranscriptionRunner
 
 STT_SCRIPT = Path(__file__).resolve().parent / "stt.py"
 

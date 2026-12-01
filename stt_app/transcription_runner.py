@@ -5,7 +5,7 @@ import sys
 
 from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, pyqtSignal
 
-from reporting import LineBuffer
+from .reporting import LineBuffer
 
 
 class TranscriptionRunner(QObject):

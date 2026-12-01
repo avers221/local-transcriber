@@ -13,8 +13,8 @@ from PyQt6.QtWidgets import QApplication
 from PyQt6.QtTest import QSignalSpy
 from PyQt6.QtCore import QProcess
 from gui import MainWindow
-from reporting import InferenceEta
-from transcription_runner import TranscriptionRunner
+from stt_app.reporting import InferenceEta
+from stt_app.transcription_runner import TranscriptionRunner
 
 
 class GuiTests(unittest.TestCase):

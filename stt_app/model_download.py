@@ -5,7 +5,7 @@ bar it creates is replaced while downloading. The adapter covers both HTTP and
 Xet, but it leans on internals: check it when the hub version changes.
 """
 
-from huggingface_progress import download_progress
+from .huggingface_progress import download_progress
 
 
 MODEL_ID = "ai-sage/GigaAM-Multilingual-v2"
