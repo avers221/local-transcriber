@@ -64,6 +64,7 @@ class MainWindow(QWidget):
         super().__init__()
         self.setWindowTitle("Speech-to-Text — GigaAM-Multilingual-v2")
         self.setMinimumWidth(640)
+        self.resize(800, 560)
 
         self.proc: QProcess | None = None
         self.cancelled = False
@@ -119,7 +120,7 @@ class MainWindow(QWidget):
         # --- process log ------------------------------------------------------
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setMaximumHeight(160)
+        self.log.setMinimumHeight(120)
         self.log.setPlaceholderText(
             "Здесь появится вывод процесса распознавания…")
 
@@ -145,7 +146,7 @@ class MainWindow(QWidget):
         root.addLayout(ctrl_row)
         root.addWidget(self.progress)
         root.addWidget(self.status)
-        root.addWidget(self.log)
+        root.addWidget(self.log, stretch=1)
         root.addLayout(result_row)
 
         # progress ticker
