@@ -20,6 +20,7 @@ The GUI consumes versioned JSON Lines from --events, not CLI text.
 """
 
 import argparse
+import importlib
 import json
 import subprocess
 import sys
@@ -170,6 +171,66 @@ def load_model(factory, report: Reporter, **kwargs):
                                    local_files_only=True, **kwargs).eval()
 
 
+def transcribe_with_progress(model, path: Path, language: str,
+                             words: bool, report: Reporter):
+    """Instrument the pinned longform implementation with per-batch events."""
+    target = getattr(model, "model", model)
+    module = importlib.import_module(type(target).__module__)
+    original_segmenter = module._segment_audio_file
+    progress = {"total_segments": None, "total_audio_sec": None,
+                "processed_segments": 0, "processed_audio_sec": 0.0,
+                "batches": 0, "inference_started_at": None}
+
+    def segment_and_report(*args, **kwargs):
+        segments, boundaries = original_segmenter(*args, **kwargs)
+        total_audio_sec = sum(float(segment.numel()) / 16000 for segment in segments)
+        progress["total_segments"] = len(segments)
+        progress["total_audio_sec"] = total_audio_sec
+        progress["inference_started_at"] = time.monotonic()
+        report.emit("inference_total",
+                    f"VAD завершён: найдено речевых фрагментов — {len(segments)}.",
+                    total_segments=len(segments), total_audio_sec=total_audio_sec)
+        return segments, boundaries
+
+    def after_batch(encoded, _encoded_lengths, wav_lens, *_args, **_kwargs):
+        if progress["total_segments"] is None:
+            return
+        try:
+            batch_segments = int(encoded.shape[0])
+            batch_audio_sec = float(wav_lens.sum().item()) / 16000
+        except (AttributeError, IndexError, TypeError, ValueError):
+            return
+        progress["processed_segments"] += batch_segments
+        progress["processed_audio_sec"] += batch_audio_sec
+        progress["batches"] += 1
+        report.emit(
+            "inference_progress", "Обработан пакет речевых фрагментов.",
+            processed_segments=progress["processed_segments"],
+            total_segments=progress["total_segments"],
+            processed_audio_sec=progress["processed_audio_sec"],
+            total_audio_sec=progress["total_audio_sec"],
+            batches=progress["batches"],
+            inference_elapsed_sec=(time.monotonic() - progress["inference_started_at"]
+                                   if progress["inference_started_at"] is not None else 0),
+        )
+
+    module._segment_audio_file = segment_and_report
+    original_decode = target._decode
+
+    def decode_and_report(encoded, encoded_lengths, wav_lens, *args, **kwargs):
+        result = original_decode(encoded, encoded_lengths, wav_lens, *args, **kwargs)
+        after_batch(encoded, encoded_lengths, wav_lens)
+        return result
+
+    target._decode = decode_and_report
+    try:
+        return model.transcribe_longform(str(path), language=language,
+                                         word_timestamps=words)
+    finally:
+        target._decode = original_decode
+        module._segment_audio_file = original_segmenter
+
+
 def transcribe(path: Path, language: str, device: str, fp16: bool,
                 words: bool, duration: float, report: Reporter) -> tuple:
     """Runs the model; returns (e2e segments, raw segments, device)."""
@@ -194,8 +255,7 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
     report.emit("stage", "Распознавание (VAD и разбиение выполняются моделью)...",
                 stage="recognizing")
     t0 = time.monotonic()
-    result = model.transcribe_longform(str(path), language=language,
-                                       word_timestamps=words)
+    result = transcribe_with_progress(model, path, language, words, report)
     elapsed = time.monotonic() - t0
 
     # A two-head model returns a dict {"e2e": ..., "raw": ...}

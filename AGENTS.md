@@ -99,11 +99,14 @@ bump `schema_version` — downstream consumers (the LLM stage) depend on it.
 - Runs `stt.py` as a `QProcess`; UI stays responsive, and Cancel can hard-kill
   the child (this also frees GPU memory cleanly). Partial results are not
   preserved on cancel — this is a known, documented limitation, not a bug.
-- Inference is indeterminate: the pinned public `transcribe_longform` has no
-  progress callback. The QTimer updates elapsed time only, never percentages
-  or a guessed ETA. Do not restore fixed CPU/GPU speed factors: they produced
-  an eightfold ETA error on a real recording. Byte-based download progress
-  is separate; successful process completion sets the final bar to 100%.
+- Before VAD returns, inference progress is indeterminate. `stt.py` temporarily
+  instruments the pinned model's `_segment_audio_file` and per-batch `_decode` to emit
+  `inference_total` and `inference_progress` events per completed batch. GUI ETA
+  progress percent uses processed speech duration / total detected speech duration;
+  ETA uses a rolling window of observed wall-time / processed-audio throughput,
+  seeded with actual elapsed time on the first completed batch;
+  never use fixed CPU/GPU speed factors. Byte-based download progress is separate.
+  Successful process completion sets the final bar to 100%.
 - `cancelled` flag: a user-cancelled run exits with a nonzero code; the GUI
   must not show the error dialog in that case (this was a real bug once).
 - GUI consumes `--events`: versioned JSON Lines (`v: 1`) on stdout.

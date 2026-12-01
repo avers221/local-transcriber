@@ -1,6 +1,7 @@
 import os
 import unittest
 import json
+import math
 import time
 import tempfile
 from pathlib import Path
@@ -11,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtTest import QSignalSpy
 from gui import MainWindow
+from reporting import InferenceEta
 
 
 class GuiTests(unittest.TestCase):
@@ -28,22 +30,83 @@ class GuiTests(unittest.TestCase):
         self.assertGreater(window.log.height(), before + 150)
         window.close()
 
-    def test_long_recording_does_not_get_a_fake_estimate(self):
+    def test_long_recording_eta_uses_observed_batch_speed(self):
         window = MainWindow()
         window._on_event({"v": 1, "event": "source", "duration_sec": 18504})
         window._on_event({"v": 1, "event": "device", "device": "cuda", "message": "cuda"})
         window._on_event({"v": 1, "event": "stage", "stage": "recognizing",
                           "message": "Распознавание"})
-        for elapsed in (1, 236, 1944, 20000):
-            with self.subTest(elapsed=elapsed):
-                window.started_at = time.monotonic() - elapsed
-                window._tick()
-                self.assertEqual(window.progress.maximum(), 0)
-                self.assertNotIn("%", window.status.text())
-                self.assertNotIn("Осталось", window.status.text())
-                self.assertIn("недоступны", window.status.text())
+        window._on_event({"v": 1, "event": "inference_total", "total_segments": 100,
+                          "total_audio_sec": 10000, "message": "VAD done"})
+        for i in range(1, 3):
+            window._on_event({"v": 1, "event": "inference_progress",
+                              "processed_segments": i * 10,
+                              "total_segments": 100,
+                              "processed_audio_sec": i * 1000,
+                              "total_audio_sec": 10000,
+                              "batches": i, "message": "batch"})
+            window.inference_eta.last_update -= 10
+        window._on_event({"v": 1, "event": "inference_progress",
+                          "processed_segments": 30, "total_segments": 100,
+                          "processed_audio_sec": 5000, "total_audio_sec": 10000,
+                          "batches": 3, "message": "batch"})
+        self.assertEqual(window.progress.maximum(), 100)
+        self.assertEqual(window.progress.value(), 50)
+        self.assertIn("Осталось примерно 25 с", window.status.text())
         self.assertNotIn("Ориентировочное время", window.log.toPlainText())
         window.close()
+
+    def test_inference_eta_starts_from_observed_batch_and_rejects_duplicates(self):
+        eta = InferenceEta(warmup_intervals=1)
+        def event(processed):
+            return {"total_segments": 100, "processed_segments": processed,
+                    "total_audio_sec": 1000, "processed_audio_sec": processed * 10,
+                    "inference_elapsed_sec": processed / 10}
+        self.assertTrue(eta.update(event(10), 0)["ready"])
+        self.assertIsNone(eta.update(event(10), 1))
+        self.assertTrue(eta.update(event(20), 10)["ready"])
+        state = eta.update(event(30), 20)
+        self.assertTrue(state["ready"])
+        self.assertEqual(state["eta_sec"], 70)
+        done = eta.update(event(100), 30)
+        self.assertEqual(done["eta_sec"], 0)
+
+    def test_eta_smooths_one_slow_batch_outlier(self):
+        eta = InferenceEta(warmup_intervals=2, window=5)
+        events = [(10, 1), (20, 2), (30, 20), (40, 3), (50, 4), (60, 5)]
+        state = None
+        for processed, now in events:
+            state = eta.update({"total_segments": 100,
+                                "processed_segments": processed,
+                                "total_audio_sec": 100,
+                                "processed_audio_sec": processed,
+                                "inference_elapsed_sec": now}, now)
+        self.assertTrue(state["ready"])
+        self.assertLess(state["eta_sec"], 200)
+        self.assertTrue(math.isfinite(state["eta_sec"]))
+
+    def test_first_batch_provides_a_coarse_eta_from_real_elapsed_time(self):
+        eta = InferenceEta()
+        state = eta.update({"total_segments": 100, "processed_segments": 10,
+                            "total_audio_sec": 10000, "processed_audio_sec": 1000,
+                            "inference_elapsed_sec": 20}, 20)
+        self.assertTrue(state["ready"])
+        self.assertEqual(state["eta_sec"], 180)
+
+    def test_eta_scales_by_audio_seconds_not_number_of_segments(self):
+        eta = InferenceEta(warmup_intervals=1)
+        updates = [
+            {"total_segments": 100, "processed_segments": 10,
+             "total_audio_sec": 10000, "processed_audio_sec": 1000},
+            {"total_segments": 100, "processed_segments": 20,
+             "total_audio_sec": 10000, "processed_audio_sec": 2000},
+            {"total_segments": 100, "processed_segments": 30,
+             "total_audio_sec": 10000, "processed_audio_sec": 5000},
+        ]
+        eta.update({**updates[0], "inference_elapsed_sec": 10}, 10)
+        eta.update({**updates[1], "inference_elapsed_sec": 10}, 10)
+        state = eta.update({**updates[2], "inference_elapsed_sec": 20}, 20)
+        self.assertAlmostEqual(state["eta_sec"], 50 / 3)
 
     def test_fragmented_events_and_stderr(self):
         window = MainWindow()

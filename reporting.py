@@ -2,6 +2,7 @@
 
 import codecs
 import json
+import math
 import sys
 import threading
 
@@ -45,6 +46,80 @@ def format_download(event: dict) -> str:
         if total and total > size:
             text += f" · Осталось примерно {format_duration((total - size) / rate)}"
     return text
+
+
+class InferenceEta:
+    """Estimate remaining time from recent observed speech-audio throughput."""
+
+    def __init__(self, warmup_intervals: int = 1, window: int = 8):
+        self.warmup_intervals = warmup_intervals
+        self.window = window
+        self.samples: list[tuple[int, float]] = []
+        self.last_processed = 0
+        self.last_processed_audio_sec = 0.0
+        self.last_update = None
+        self.total = None
+        self.total_audio_sec = None
+        self.started_at = None
+
+    def update(self, event: dict, now: float) -> dict | None:
+        total = int(event["total_segments"])
+        processed = min(total, int(event["processed_segments"]))
+        total_audio = float(event.get("total_audio_sec", total))
+        processed_audio = min(total_audio, float(
+            event.get("processed_audio_sec", processed)))
+        self.total = total
+        self.total_audio_sec = total_audio
+        elapsed_total = float(event.get("inference_elapsed_sec", 0))
+        if processed <= self.last_processed:
+            return None
+        if self.last_update is not None:
+            audio_delta = processed_audio - self.last_processed_audio_sec
+            elapsed = now - self.last_update
+            if elapsed > 0 and audio_delta > 0:
+                self.samples.append((audio_delta, elapsed))
+                self.samples = self.samples[-self.window:]
+        self.last_processed = processed
+        self.last_processed_audio_sec = processed_audio
+        self.last_update = now
+        if self.started_at is None:
+            self.started_at = now - elapsed_total
+
+        remaining = max(0, total - processed)
+        remaining_audio = max(0.0, total_audio - processed_audio)
+        if processed >= total:
+            return {"processed": processed, "total": total,
+                    "processed_audio_sec": processed_audio,
+                    "total_audio_sec": total_audio,
+                    "eta_sec": 0, "ready": True, "remaining": 0,
+                    "remaining_audio_sec": 0.0}
+        # Don't extrapolate from only the first large/slow batch.
+        if self.samples:
+            seconds_per_audio_second = (sum(seconds for _, seconds in self.samples) /
+                                        sum(audio for audio, _ in self.samples))
+        elif elapsed_total > 0 and processed_audio > 0:
+            seconds_per_audio_second = elapsed_total / processed_audio
+        else:
+            return {"processed": processed, "total": total, "eta_sec": None,
+                    "ready": False, "remaining": remaining,
+                    "processed_audio_sec": processed_audio,
+                    "total_audio_sec": total_audio,
+                    "remaining_audio_sec": remaining_audio}
+        if len(self.samples) < self.warmup_intervals and not elapsed_total:
+            return {"processed": processed, "total": total, "eta_sec": None,
+                    "ready": False, "remaining": remaining}
+        eta = seconds_per_audio_second * remaining_audio
+        if not math.isfinite(eta):
+            return {"processed": processed, "total": total, "eta_sec": None,
+                    "ready": False, "remaining": remaining,
+                    "processed_audio_sec": processed_audio,
+                    "total_audio_sec": total_audio,
+                    "remaining_audio_sec": remaining_audio}
+        return {"processed": processed, "total": total, "eta_sec": eta,
+                "ready": True, "remaining": remaining,
+                "processed_audio_sec": processed_audio,
+                "total_audio_sec": total_audio,
+                "remaining_audio_sec": remaining_audio}
 
 
 class Reporter:

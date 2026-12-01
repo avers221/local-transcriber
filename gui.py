@@ -24,7 +24,8 @@ import sys
 import time
 from pathlib import Path
 
-from reporting import LineBuffer, explain_download_warning, format_download, format_duration
+from reporting import (InferenceEta, LineBuffer, explain_download_warning,
+                       format_download, format_duration)
 
 from PyQt6.QtCore import QProcess, QProcessEnvironment, QUrl, QTimer
 from PyQt6.QtGui import QDesktopServices
@@ -63,6 +64,8 @@ class MainWindow(QWidget):
         self.last_message_at = 0.0
         self.stage_message = ""
         self.completed = False
+        self.inference_eta = InferenceEta()
+        self.inference_state: dict | None = None
         self.download_event: dict | None = None
         self.last_download_log_at = 0.0
         self.last_download_file = ""
@@ -193,6 +196,8 @@ class MainWindow(QWidget):
         self.recognize_started = False
         self.json_path = self.md_path = None
         self.completed = False
+        self.inference_eta = InferenceEta()
+        self.inference_state = None
         self.download_event = None
         self.last_download_log_at = 0.0
         self.last_download_file = ""
@@ -278,7 +283,53 @@ class MainWindow(QWidget):
                 self.last_download_file = event["file"]
                 self.last_download_log_at = time.monotonic()
             return
-        if kind != "source":
+        if kind == "inference_total":
+            self.inference_state = {
+                "processed": 0,
+                "total": int(event["total_segments"]),
+                "processed_audio_sec": 0.0,
+                "total_audio_sec": float(event.get("total_audio_sec", 0)),
+                "eta_sec": None,
+                "ready": False,
+                "remaining": int(event["total_segments"]),
+            }
+            self.progress.setRange(0, 100)
+            self.progress.setFormat("Распознавание: %p%")
+            self.progress.setValue(0)
+            self.stage_message = (f"VAD завершён: речевых фрагментов — "
+                                  f"{self.inference_state['total']}. "
+                                  "Начинаем распознавание.")
+            self.status.setText(self.stage_message)
+            self._append_log(self.stage_message)
+            return
+        if kind == "inference_progress":
+            self.last_message_at = time.monotonic()
+            self.inference_state = self.inference_eta.update(event, time.monotonic())
+            if self.inference_state:
+                state = self.inference_state
+                self.progress.setRange(0, 100)
+                pct = (int(100 * state["processed_audio_sec"] /
+                           state["total_audio_sec"])
+                       if state["total_audio_sec"] > 0 else 0)
+                self.progress.setValue(min(99, pct))
+                self.progress.setFormat("Распознавание: %p%")
+                if state["remaining"] == 0:
+                    estimate = "Распознавание завершено; сохранение результатов"
+                elif state["ready"]:
+                    estimate = f"Осталось примерно {format_duration(state['eta_sec'])}"
+                else:
+                    estimate = ("Остаток уточняется по первым пакетам"
+                                if state["total"] > state["processed"]
+                                else "Распознавание завершается")
+                if state["ready"] and state["remaining"] > 0:
+                    estimate += " (оценка уточняется)"
+                self.stage_message = (
+                    f"Распознавание… обработано {state['processed']} из {state['total']} "
+                    f"фрагментов ({format_duration(state['processed_audio_sec'])} "
+                    f"речи из {format_duration(state['total_audio_sec'])}). {estimate}.")
+                self.status.setText(self.stage_message)
+            return
+        if kind not in ("source", "inference_progress"):
             self._append_log(event.get("message", ""))
         if kind == "device":
             self.device = event["device"]
@@ -286,10 +337,13 @@ class MainWindow(QWidget):
             self.download_event = None
             self.stage_message = event["message"]
             self.recognize_started = event["stage"] == "recognizing"
-            self.progress.setRange(0, 0)
             if self.recognize_started:
-                self.stage_message = "Распознавание… Точный прогресс и остаток времени недоступны."
-                self._append_log(self.stage_message)
+                self.inference_state = None
+                self.inference_eta = InferenceEta()
+                self.progress.setRange(0, 0)
+                self.stage_message = "Анализ записи и поиск речи (VAD)… Остаток уточнится после анализа."
+            else:
+                self.progress.setRange(0, 0)
             self.status.setText(self.stage_message)
         elif kind == "completed":
             self.json_path = Path(event["json_path"])
