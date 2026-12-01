@@ -111,13 +111,11 @@ bump `schema_version` — downstream consumers (the LLM stage) depend on it.
 
 - Code comments and docstrings are in English. User-facing strings — CLI
   stdout messages, GUI labels, dialog texts — are in Russian on purpose
-  (the tool's audience is Russian-speaking; stdout lines are also parsed
-  by the GUI, see below).
-- The kernel prints a small fixed set of Russian lines to stdout; the GUI and
-  any future wrapper depend on them. If you must change stdout format, do it
-  deliberately and adjust consumers in the same change.
+  (the tool's audience is Russian-speaking).
+- The kernel prints Russian messages for interactive CLI use. GUI and future
+  wrappers should consume the versioned `--events` protocol, not parse text.
 - CLI flags: `--language` (default `ru`), `--device`, `--words`,
-  `--group-sec` (Markdown paragraph length, default 120 s), `--no-raw`.
+  `--group-sec` (Markdown paragraph length, default 120 s), `--no-raw`, `--events`.
 - `requirements.txt` (kernel) vs `requirements-gui.txt` (adds PyQt6). Install
   torch separately — CUDA builds come from the pytorch wheel index, CPU builds
   from PyPI. Keep kernel dependencies minimal; do not add heavyweight

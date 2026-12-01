@@ -220,6 +220,7 @@ class MainWindow(QWidget):
         self.proc.start()
 
     def cancel(self) -> None:
+        self.timer.stop()
         if self.proc is not None:
             self.cancelled = True
             self.proc.kill()
