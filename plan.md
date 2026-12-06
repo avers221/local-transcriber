@@ -136,7 +136,7 @@ events do not crash GUI handlers; valid existing events remain compatible.
 - [x] Extract conversion of model segment objects into plain dictionaries into
       a separately testable function.
 - [x] Leave argument parsing and workflow orchestration in `stt.py`.
-- [ ] Update tests to import helpers from their owning modules rather than
+- [x] Update tests to import helpers from their owning modules rather than
       relying on incidental re-exports.
 
 Do not split every helper into a separate module or introduce a class hierarchy.
@@ -159,7 +159,7 @@ Do not split every helper into a separate module or introduce a class hierarchy.
 
 **Location:** `gui.py`.
 
-- [ ] Extract per-run initialization into `_reset_run_state()`.
+- [x] Extract per-run initialization into `_reset_run_state()`.
 - [x] Split the event handler into focused download, inference, stage,
       and completion handlers.
 - [x] Remove stored device state if it is not displayed or otherwise used.
@@ -563,7 +563,7 @@ Prioritize the file-to-results workflow.
 
 ### 5.4 Installer tests
 
-- [ ] Preserve the existing early FFmpeg failure coverage.
+- [x] Preserve the existing early FFmpeg failure coverage.
 - [x] Cover invalid arguments before environment changes.
 - [x] Test CPU/CUDA selection, existing-installation handling, and verification
       behavior using isolated/fake commands rather than installing large packages.
@@ -578,10 +578,10 @@ Prioritize the file-to-results workflow.
 
 ### 5.6 Optional model regression check
 
-- [ ] Add a separate opt-in run on `example/lecture_example.wav`.
-- [ ] Compare transcription text with `example/expected/` rather than comparing
+- [x] Add a separate opt-in run on `example/lecture_example.wav`.
+- [x] Compare transcription text with `example/expected/` rather than comparing
       volatile metadata such as creation time.
-- [ ] Keep this check out of the default fast unit-test suite.
+- [x] Keep this check out of the default fast unit-test suite.
 
 ## 6. Explicitly Deferred Scope
 

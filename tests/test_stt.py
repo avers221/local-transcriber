@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 from stt_app.model_download import MODEL_REVISION
 from stt_app.reporting import Reporter
-from stt import load_model, probe_duration, transcribe_with_progress
+from stt import load_model, probe_duration, run, transcribe_with_progress
 from stt_app.export import sanitize_name
 
 
@@ -208,6 +208,11 @@ class ModelProgressTests(unittest.TestCase):
                                          "ru", False, Reporter(True, io.StringIO()))
         self.assertIs(module._segment_audio_file, original_segmenter)
         self.assertEqual(FakeNetwork._decode.__name__, "_decode")
+
+
+class CliOrchestrationTests(unittest.TestCase):
+    def test_run_is_defined_in_cli_orchestration_module(self):
+        self.assertTrue(callable(run))
 
     def test_segmenter_is_restored_if_decode_hook_cannot_be_installed(self):
         module = types.ModuleType("fake_readonly_decode_module")

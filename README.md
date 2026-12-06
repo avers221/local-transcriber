@@ -157,6 +157,12 @@ python stt.py example/lecture_example.wav
 Создастся `example/lecture_example.wav.stt/`; сравните текст с `expected/`,
 он должен совпасть.
 
+Необязательная автоматическая регрессия (загружает модель и может занять время):
+
+```bash
+STT_MODEL_REGRESSION=1 .venv/bin/python -m unittest tests.test_model_regression
+```
+
 ## 4. Форматы результата
 
 **JSON** — основной формат:
