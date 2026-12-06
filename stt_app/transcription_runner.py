@@ -13,39 +13,39 @@ _KNOWN_EVENTS = {
     "error", "inference_total", "inference_progress", "completed",
 }
 
+_EVENT_FIELDS = {
+    "stage": {"stage": str, "message": str},
+    "source": {"duration_sec": (int, float), "message": str},
+    "device": {"device": str, "message": str},
+    "download_progress": {
+        "file": str, "downloaded_bytes": int,
+        "total_bytes": (int, type(None)), "bytes_per_sec": (int, float),
+        "message": str,
+    },
+    "log": {"message": str},
+    "warning": {"message": str},
+    "error": {"message": str},
+    "inference_total": {
+        "total_segments": int, "total_audio_sec": (int, float), "message": str,
+    },
+    "inference_progress": {
+        "processed_segments": int, "total_segments": int,
+        "processed_audio_sec": (int, float), "total_audio_sec": (int, float),
+        "message": str,
+    },
+    "completed": {
+        "json_path": str, "md_path": str, "elapsed_sec": (int, float),
+        "message": str,
+    },
+}
+
 
 def _valid_event(event: dict) -> bool:
     """Validate known v1 event payloads; unknown names remain forward-compatible."""
     kind = event.get("event")
-    required = {
-        "stage": {"stage": str, "message": str},
-        "source": {"duration_sec": (int, float), "message": str},
-        "device": {"device": str, "message": str},
-        "download_progress": {
-            "file": str, "downloaded_bytes": int,
-            "total_bytes": (int, type(None)), "bytes_per_sec": (int, float),
-            "message": str,
-        },
-        "log": {"message": str},
-        "warning": {"message": str},
-        "error": {"message": str},
-        "inference_total": {
-            "total_segments": int, "total_audio_sec": (int, float),
-            "message": str,
-        },
-        "inference_progress": {
-            "processed_segments": int, "total_segments": int,
-            "processed_audio_sec": (int, float),
-            "total_audio_sec": (int, float), "message": str,
-        },
-        "completed": {
-            "json_path": str, "md_path": str, "elapsed_sec": (int, float),
-            "message": str,
-        },
-    }
-    if kind not in required:
+    if kind not in _EVENT_FIELDS:
         return False
-    for name, expected in required[kind].items():
+    for name, expected in _EVENT_FIELDS[kind].items():
         value = event.get(name)
         if not isinstance(value, expected) or isinstance(value, bool):
             return False

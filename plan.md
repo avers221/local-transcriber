@@ -102,21 +102,25 @@ does not truncate existing final files; save errors never produce a success even
 Checking only that input is a dictionary with `v == 1` allows incomplete events
 to reach handlers that index mandatory fields.
 
-- [ ] Validate the protocol version and event kind.
-- [ ] Validate required fields and basic value types for known event kinds.
-- [ ] Define handling of unknown event kinds explicitly.
-- [ ] Route malformed events to diagnostics without raising in Qt handlers.
-- [ ] Keep validation lightweight; do not add a schema framework solely for this.
+- [x] Validate the protocol version and event kind.
+- [x] Validate required fields and basic value types for known event kinds.
+- [x] Define handling of unknown event kinds explicitly.
+- [x] Route malformed events to diagnostics without raising in Qt handlers.
+- [x] Keep validation lightweight; do not add a schema framework solely for this.
+
+**Decision:** reject malformed known v1 events into diagnostics and ignore
+unknown v1 event kinds for forward compatibility. Reject unsupported protocol
+versions as malformed input.
 
 **Acceptance criteria:** incomplete `completed`, `stage`, download, and inference
 events do not crash GUI handlers; valid existing events remain compatible.
 
 ### 1.4 Reject invalid options early
 
-- [ ] Require a positive `--group-sec` value before inference starts.
-- [ ] Parse and validate installer arguments before creating a virtual environment
+- [x] Require a positive `--group-sec` value before inference starts.
+- [x] Parse and validate installer arguments before creating a virtual environment
       or updating pip.
-- [ ] Cover invalid values and arguments with tests.
+- [x] Cover invalid values and arguments with tests.
 
 ## 2. Focused Refactoring and Cleanup
 
@@ -141,14 +145,14 @@ Do not split every helper into a separate module or introduce a class hierarchy.
 
 **Location:** `stt_app/reporting.py`, `InferenceEta`.
 
-- [ ] Construct a common result containing all expected fields in every branch.
-- [ ] Compute readiness and ETA without repeatedly assembling nearly identical
+- [x] Construct a common result containing all expected fields in every branch.
+- [x] Compute readiness and ETA without repeatedly assembling nearly identical
       dictionaries.
-- [ ] Ensure warmup results include processed and total audio durations.
-- [ ] Remove unused stored state such as `total`, `total_audio_sec`, and
+- [x] Ensure warmup results include processed and total audio durations.
+- [x] Remove unused stored state such as `total`, `total_audio_sec`, and
       `started_at` if it remains unnecessary after refactoring.
-- [ ] Correct the sample annotation to reflect floating-point audio durations.
-- [ ] Preserve observed-throughput estimation rather than introducing fixed
+- [x] Correct the sample annotation to reflect floating-point audio durations.
+- [x] Preserve observed-throughput estimation rather than introducing fixed
       CPU/GPU speed coefficients.
 
 ### 2.3 Simplify GUI state and handlers
@@ -542,9 +546,9 @@ Prioritize the file-to-results workflow.
 - [ ] Verify that malformed events produce diagnostics without GUI crashes.
 - [ ] Test all ETA return paths for a consistent set of fields.
 - [ ] Cover warmup, duplicate updates, and observed-throughput behavior.
-- [ ] Move pure ETA tests from `tests/test_gui.py` into reporting tests so they do
+- [x] Move pure ETA tests from `tests/test_gui.py` into reporting tests so they do
       not require Qt.
-- [ ] Fix the slow-batch test to use monotonically increasing timestamps rather
+- [x] Fix the slow-batch test to use monotonically increasing timestamps rather
       than time values that move backward.
 
 ### 5.3 Media integration tests
