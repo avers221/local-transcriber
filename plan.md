@@ -499,9 +499,10 @@ installed distribution that satisfies the requested package names.
 
 ### 4.2 Define a reproducible tested environment
 
-- [ ] Document tested Python and PyTorch versions.
+- [x] Document the locally verified Python/PyTorch versions without claiming a
+      cross-platform support matrix.
 - [ ] Add appropriate constraints for a reproducible supported environment.
-- [ ] Keep dependency updates deliberate and covered by tests.
+- [x] Keep dependency updates deliberate and covered by tests.
 - [ ] Recheck the internal progress adapters when updating the model revision or
       Hugging Face Hub interface.
 
