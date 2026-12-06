@@ -17,9 +17,9 @@ class InstallerTests(unittest.TestCase):
             shutil.copyfile(script, root / "install.sh")
             commands = root / "bin"
             commands.mkdir()
-            for command in ("dirname", "uname", "ffmpeg", "ffprobe"):
+            for command in ("dirname", "uname", "ffmpeg", "ffprobe", "python3"):
                 (commands / command).symlink_to(shutil.which("true") if command not in
-                    ("dirname", "uname") else shutil.which(command))
+                    ("dirname", "uname", "python3") else shutil.which(command))
             env = {**os.environ, "PATH": str(commands)}
             result = subprocess.run([shutil.which("bash"), str(root / "install.sh"),
                                      "--unknown"], input="", capture_output=True,

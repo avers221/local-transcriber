@@ -74,17 +74,9 @@ set "MODE=cpu"
 :mode_done
 
 rem ---- install PyTorch ------------------------------------------------------
-echo   Ставлю PyTorch (зависит от интернета; ~0,2 ГБ для CPU, ~2,5 ГБ для CUDA)…
-if /i "%MODE%"=="cuda" goto :torch_cuda
-echo   Видеокарты NVIDIA нет — ставлю CPU-сборку (без GPU-ускорения).
-"%VPY%" -m pip install torch torchaudio
+echo   Проверяю и устанавливаю PyTorch (CPU ~0,2 ГБ; CUDA ~2,5 ГБ)…
+"%VPY%" install_torch.py "%MODE%" Windows
 if errorlevel 1 goto :pip_fail
-goto :torch_done
-:torch_cuda
-echo   Найдена видеокарта NVIDIA — ставлю сборку с CUDA (распознавание на GPU).
-"%VPY%" -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
-if errorlevel 1 goto :pip_fail
-:torch_done
 
 rem ---- kernel + GUI requirements --------------------------------------------
 echo   Ставлю остальные зависимости (ядро + графическая оболочка)…

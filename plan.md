@@ -490,12 +490,12 @@ every platform's theme and display scaling.
 Changing the pip index does not by itself guarantee replacement of an already
 installed distribution that satisfies the requested package names.
 
-- [ ] Inspect the installed PyTorch build before deciding what to install.
-- [ ] Ensure an explicit CPU/CUDA selection actually changes the build when needed.
-- [ ] Verify the resulting installation rather than only reporting import success.
-- [ ] Do not report unconditional success for an explicit CUDA request when CUDA
+- [x] Inspect the installed PyTorch build before deciding what to install.
+- [x] Ensure an explicit CPU/CUDA selection actually changes the build when needed.
+- [x] Verify the resulting installation rather than only reporting import success.
+- [x] Do not report unconditional success for an explicit CUDA request when CUDA
       remains unavailable; provide an actionable explanation.
-- [ ] Keep Windows and Unix behavior aligned.
+- [x] Keep Windows and Unix behavior aligned through a shared Python installer helper.
 
 ### 4.2 Define a reproducible tested environment
 
@@ -563,8 +563,8 @@ Prioritize the file-to-results workflow.
 ### 5.4 Installer tests
 
 - [ ] Preserve the existing early FFmpeg failure coverage.
-- [ ] Cover invalid arguments before environment changes.
-- [ ] Test CPU/CUDA selection, existing-installation handling, and verification
+- [x] Cover invalid arguments before environment changes.
+- [x] Test CPU/CUDA selection, existing-installation handling, and verification
       behavior using isolated/fake commands rather than installing large packages.
 
 ### 5.5 GUI tests

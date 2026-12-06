@@ -107,22 +107,11 @@ else
     echo "  Видеокарты NVIDIA нет (или это macOS) — ставлю CPU-сборку."
 fi
 
-# ------------------------------------------------------------ install pytoch -
+# ------------------------------------------------------------ install pytorch -
 
-echo "== Установка PyTorch (зависит от интернета; ~0,2 ГБ для CPU, ~2,5 ГБ для CUDA)"
-if [ "$MODE" = cuda ]; then
-    "$VPY" -m pip install torch torchaudio \
-        --index-url https://download.pytorch.org/whl/cu126 \
-        || die "не удалось установить PyTorch (CUDA). Проверьте интернет и запустите скрипт ещё раз."
-elif [ "$OS" = Darwin ]; then
-    # PyPI macOS wheels are the CPU (Apple Silicon / Intel) build.
-    "$VPY" -m pip install torch torchaudio \
-        || die "не удалось установить PyTorch. Проверьте интернет и запустите скрипт ещё раз."
-else
-    "$VPY" -m pip install torch torchaudio \
-        --index-url https://download.pytorch.org/whl/cpu \
-        || die "не удалось установить PyTorch (CPU). Проверьте интернет и запустите скрипт ещё раз."
-fi
+echo "== Проверка и установка сборки PyTorch (CPU ~0,2 ГБ; CUDA ~2,5 ГБ)"
+"$VPY" install_torch.py "$MODE" "$OS" \
+    || die "не удалось установить или проверить требуемую сборку PyTorch."
 
 # ------------------------------------------- kernel + GUI requirements ------
 
