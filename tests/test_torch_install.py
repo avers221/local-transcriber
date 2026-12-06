@@ -1,11 +1,23 @@
 import unittest
 import subprocess
+from types import SimpleNamespace
 from unittest.mock import call, patch
 
 import install_torch
 
 
 class TorchInstallTests(unittest.TestCase):
+    def test_torch_import_failure_is_not_mistaken_for_missing_package(self):
+        with patch.object(install_torch.subprocess, "run", return_value=
+                          SimpleNamespace(returncode=1, stdout="", stderr="broken torch")):
+            self.assertIsNone(install_torch._inspect_torch())
+
+    def test_missing_torch_is_reported_as_fresh_environment(self):
+        with patch.object(install_torch.subprocess, "run", return_value=
+                          SimpleNamespace(returncode=0,
+                                           stdout='{"installed": false}\n', stderr="")):
+            self.assertEqual(install_torch._inspect_torch(), {"installed": False})
+
     def test_fresh_environment_installs_torch_without_force_reinstall(self):
         with patch.object(install_torch, "_inspect_torch", side_effect=[
                 {"installed": False},

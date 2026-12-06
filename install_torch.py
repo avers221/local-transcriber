@@ -16,11 +16,16 @@ def _inspect_torch():
         "'cuda_available': torch.cuda.is_available()}))"
     )
     try:
-        result = subprocess.run([sys.executable, "-c", code], check=True,
+        result = subprocess.run([sys.executable, "-c", code], check=False,
                                 capture_output=True, text=True)
+        if result.returncode != 0:
+            if "No module named 'torch'" in result.stderr or \
+                    'No module named "torch"' in result.stderr:
+                return {"installed": False}
+            return None
         return json.loads(result.stdout.strip())
-    except (subprocess.CalledProcessError, FileNotFoundError, json.JSONDecodeError):
-        return {"installed": False}
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
 
 
 def _pip_command(mode, platform):
