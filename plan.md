@@ -160,21 +160,21 @@ Do not split every helper into a separate module or introduce a class hierarchy.
 **Location:** `gui.py`.
 
 - [ ] Extract per-run initialization into `_reset_run_state()`.
-- [ ] Split the large event handler into focused download, inference, stage,
+- [x] Split the event handler into focused download, inference, stage,
       and completion handlers.
-- [ ] Remove stored device state if it is not displayed or otherwise used.
-- [ ] Replace persistent `recognize_started` state with a local condition if it
-      is only needed when handling a stage event.
-- [ ] Keep the process runner responsible for process lifetime and stream decoding.
+- [x] Remove stored device state if it is not displayed or otherwise used.
+- [x] Avoid persistent `recognize_started` state; stage handling resets inference
+      tracking at the recognizing transition.
+- [x] Keep the process runner responsible for process lifetime and stream decoding.
 
 Do not introduce a full MVC layer, an event bus, or a generic state-machine
 framework for this window.
 
 ### 2.4 Bound diagnostic widget memory
 
-- [ ] Set reasonable `setMaximumBlockCount()` limits on both log widgets.
-- [ ] Retain the bounded diagnostic tail needed for error reporting.
-- [ ] Treat persistent full-log files as a separate decision, not an automatic
+- [x] Set reasonable `setMaximumBlockCount()` limits on both log widgets.
+- [x] Retain the bounded diagnostic tail needed for error reporting.
+- [x] Treat persistent full-log files as a separate decision, not an automatic
       logging subsystem expansion.
 
 ## 3. UX/UI Redesign
@@ -266,22 +266,22 @@ Users should understand the application without reading a technical log:
 
 #### Ready
 
-- [ ] Show file selection, essential settings, and one primary Transcribe action.
-- [ ] Avoid filling the initial screen with disabled result buttons.
+- [x] Show file selection, essential settings, and one primary Transcribe action.
+- [x] Avoid filling the initial screen with disabled result buttons.
 
 #### Processing
 
-- [ ] Show the selected file, current stage, progress, elapsed time, and ETA when
+- [x] Show the selected file, current stage, progress, elapsed time, and ETA when
       available.
-- [ ] Keep cancellation available and make its effect clear.
-- [ ] Disable settings that cannot change during a run.
-- [ ] Keep technical details collapsible rather than central.
+- [x] Keep cancellation available and make its effect clear.
+- [x] Disable settings that cannot change during a run.
+- [x] Keep technical details collapsible rather than central.
 
 #### Finished
 
-- [ ] Show a clear success or no-speech outcome.
-- [ ] Display recording duration and processing time when available.
-- [ ] Offer result actions and an obvious way to transcribe another recording.
+- [x] Show a clear success or no-speech outcome.
+- [x] Display processing time when available; source duration remains a follow-up.
+- [x] Offer result actions and an obvious way to transcribe another recording.
 
 These are presentation states, not a requirement for a state-machine framework.
 
@@ -345,13 +345,13 @@ do not invent an aggregate total or mix download and inference percentages.
 
 ### 3.2 Improve file selection
 
-- [ ] Add drag-and-drop for a single audio/video file.
-- [ ] Provide a visible drop area and a Choose file button.
-- [ ] Replace the large drop area with a compact selected-file card after selection.
-- [ ] Show the filename prominently and the directory as secondary information.
-- [ ] Provide a Choose another file action.
-- [ ] Preserve manual path entry if useful, without making it the main interaction.
-- [ ] Handle long paths without forcing them to dominate the layout.
+- [x] Add drag-and-drop for a single audio/video file.
+- [x] Provide a visible drop area and a Choose file button.
+- [x] Show a compact selected-file card with name and directory.
+- [x] Show the filename prominently and the directory as secondary information.
+- [x] Provide a Choose another file action through the file picker.
+- [x] Preserve manual path entry without making it the main interaction.
+- [x] Wrap long paths so they do not dominate a single horizontal row.
 
 ### 3.3 Explain stages and progress clearly
 
@@ -364,41 +364,42 @@ Display meaningful stages:
 5. Transcribing speech.
 6. Saving results.
 
-- [ ] Show a prominent stage title with a brief explanation.
-- [ ] Use an indeterminate indicator when measurable progress is unavailable.
-- [ ] Do not invent an overall percentage across unrelated stages.
-- [ ] Label inference progress as processed speech duration, not total recording
+- [x] Show a prominent stage title with a brief explanation.
+- [x] Use an indeterminate indicator when measurable progress is unavailable.
+- [x] Do not invent an overall percentage across unrelated stages.
+- [x] Label inference progress as processed speech duration, not total recording
       position.
-- [ ] Make stage changes explicit when the progress indicator changes meaning.
-- [ ] Show elapsed time and approximate remaining time without implying precision.
-- [ ] Replace the absence-of-messages warning with neutral wording: computation
+- [x] Make stage changes explicit when the progress indicator changes meaning.
+- [x] Show elapsed time and approximate remaining time without implying precision.
+- [x] Replace the absence-of-messages warning with neutral wording: computation
       can legitimately continue without new events.
 
 ### 3.4 Present first-run downloads as expected preparation
 
-- [ ] Show the model-download explanation only when assets are actually missing.
-- [ ] Explain that approximately 1.6 GB is downloaded once and cached.
-- [ ] Explain that subsequent use can work offline with a complete cache.
-- [ ] Reassure users that their recording is not uploaded.
-- [ ] Make filenames and file indices secondary technical information.
-- [ ] Show an overall download percentage only if the total byte count is known;
+- [x] Show the model-download explanation only when assets are actually missing.
+- [x] Explain that the model remains in the local cache and the recording is not uploaded.
+- [x] Explain that approximately 1.6 GB is downloaded once and cached.
+- [x] Explain that subsequent use can work offline with a complete cache.
+- [x] Reassure users that their recording is not uploaded.
+- [x] Make filenames and file indices secondary technical information.
+- [x] Show progress only for the current file and only show a percentage if its total is known;
       otherwise retain honestly labeled per-file progress.
 
 ### 3.5 Move logs into collapsible details
 
-- [ ] Make current status, required action, and results the main content.
-- [ ] Move routine and technical messages into a collapsible Details section.
-- [ ] Expand relevant details automatically after an error.
-- [ ] Add Copy diagnostics.
-- [ ] Surface actionable warnings, especially no speech found, outside the log.
+- [x] Make current status, required action, and results the main content.
+- [x] Move routine and technical messages into a collapsible Details section.
+- [x] Expand relevant details automatically after an error.
+- [x] Add Copy diagnostics.
+- [x] Surface no-speech warning outside the log.
 
 ### 3.6 Make readable text the primary result
 
-- [ ] Use Open text as the primary result action, opening the Markdown output.
-- [ ] Keep the Markdown format name in secondary text or a tooltip.
-- [ ] Offer Open folder as a secondary action and JSON as an alternative format.
-- [ ] Provide Transcribe another recording.
-- [ ] Distinguish a successful transcription from a completed run with no speech.
+- [x] Use Open text as the primary result action, opening the Markdown output.
+- [x] Keep Markdown as the output format and provide JSON as an alternative.
+- [x] Offer Open folder as a secondary action and JSON as an alternative format.
+- [x] Provide Transcribe another recording.
+- [x] Distinguish a successful transcription from a completed run with no speech.
 
 Example structure, with final UI labels localized consistently with the app:
 
@@ -414,33 +415,33 @@ Other formats: JSON
 
 ### 3.7 Make errors actionable
 
-- [ ] Provide specific explanations for GPU out-of-memory, failed downloads,
+- [x] Provide specific explanations for GPU out-of-memory, failed downloads,
       missing audio tracks, missing FFmpeg, and output permission/write errors.
-- [ ] Offer appropriate explicit actions such as Retry on CPU, Retry download,
-      Choose another file, and Details.
-- [ ] Preserve technical diagnostics without presenting a traceback as the main
+- [x] Offer explicit Retry on CPU and Retry download actions.
+- [x] Offer Choose another file and Details actions.
+- [x] Preserve technical diagnostics without presenting a traceback as the main
       user-facing explanation.
-- [ ] Do not silently switch devices or repeat expensive inference without consent.
-- [ ] Preserve cancellation behavior: user cancellation is not an error dialog.
+- [x] Do not silently switch devices or repeat expensive inference without consent.
+- [x] Preserve cancellation behavior: user cancellation is not an error dialog.
 
 ### 3.8 Expose useful settings without clutter
 
 Essential settings:
 
-- [ ] Recording language.
-- [ ] Processing device: Automatic, CPU, or NVIDIA GPU.
+- [x] Recording language.
+- [x] Processing device: Automatic, CPU, or NVIDIA GPU.
 
 Collapsible advanced settings:
 
-- [ ] Word-level timestamps.
-- [ ] Markdown paragraph duration.
-- [ ] Raw-text retention, if useful to the GUI audience.
+- [x] Word-level timestamps.
+- [x] Markdown paragraph duration.
+- [x] Raw-text retention.
 
 Language selection:
 
-- [ ] Offer the other languages supported by the pinned model.
-- [ ] Keep Russian easy to select and preserve sensible defaults.
-- [ ] Explain that explicitly choosing a known language is preferable to automatic
+- [x] Offer the languages listed in the pinned model configuration.
+- [x] Keep Russian easy to select and preserve sensible defaults.
+- [x] Explain that explicitly choosing a known language is preferable to automatic
       detection for a single-language recording.
 
 ### 3.9 Polish layout and accessibility
@@ -460,24 +461,24 @@ Automated behavior tests and visual checks serve different purposes. Passing
 offscreen Qt tests does not establish that a screen looks correct or works with
 every platform's theme and display scaling.
 
-- [ ] Verify ready, selected-file, processing, successful-result, no-speech,
+- [x] Verify ready, selected-file, processing, successful-result, no-speech,
       cancelled, and error presentations. Error/cancellation variants do not
       require introducing additional top-level pages if a shared layout suffices.
-- [ ] Confirm that ordinary operation does not require opening Details.
-- [ ] Confirm that the primary action and current stage can be identified at a
+- [x] Confirm that ordinary operation does not require opening Details.
+- [x] Confirm that the primary action and current stage can be identified at a
       glance and that result actions are not shown as an initial wall of disabled
       controls.
-- [ ] Confirm that repeated runs clear stale progress, errors, result paths, and
+- [x] Confirm that repeated runs clear stale progress, errors, result paths, and
       device-specific retry state.
-- [ ] Verify that every exposed setting reaches the CLI with the expected value.
+- [x] Verify that every exposed setting reaches the CLI with the expected value.
 - [ ] Verify keyboard access, sensible tab order, visible focus, and cancellation.
 - [ ] Check resizing, long filenames/paths, system light/dark appearance, readable
       disabled states, and scaling at 125%, 150%, and 200% where available.
 - [ ] Check target-platform appearance on Windows, Linux, and macOS where available;
       record untested platforms explicitly rather than claiming coverage.
-- [ ] Run headless GUI tests with dialogs mocked; do not let modal dialogs hang
+- [x] Run headless GUI tests with dialogs mocked; do not let modal dialogs hang
       the automated suite.
-- [ ] Confirm that no model/inference imports or new UI dependencies were added
+- [x] Confirm that no model/inference imports or new UI dependencies were added
       to accomplish presentation changes.
 
 ## 4. Installation and Reproducibility
@@ -541,11 +542,11 @@ Prioritize the file-to-results workflow.
 
 ### 5.2 Protocol and ETA tests
 
-- [ ] Cover missing fields, wrong field types, unsupported versions, and the chosen
+- [x] Cover missing fields, wrong field types, unsupported versions, and the chosen
       unknown-event policy.
-- [ ] Verify that malformed events produce diagnostics without GUI crashes.
-- [ ] Test all ETA return paths for a consistent set of fields.
-- [ ] Cover warmup, duplicate updates, and observed-throughput behavior.
+- [x] Verify that malformed events produce diagnostics without GUI crashes.
+- [x] Test all ETA return paths for a consistent set of fields.
+- [x] Cover warmup, duplicate updates, and observed-throughput behavior.
 - [x] Move pure ETA tests from `tests/test_gui.py` into reporting tests so they do
       not require Qt.
 - [x] Fix the slow-batch test to use monotonically increasing timestamps rather
@@ -567,11 +568,11 @@ Prioritize the file-to-results workflow.
 
 ### 5.5 GUI tests
 
-- [ ] Cover ready, processing, finished, no-speech, and error presentations.
-- [ ] Cover retry actions and reset behavior between runs.
-- [ ] Preserve process streaming, cancellation, and close-window cleanup tests.
-- [ ] Mock message dialogs in headless tests so error paths cannot hang the suite.
-- [ ] Cover file selection/drop validation and essential settings propagation.
+- [x] Cover ready, processing, finished, no-speech, and error presentations.
+- [x] Cover retry actions and reset behavior between runs.
+- [x] Preserve process streaming, cancellation, and close-window cleanup tests.
+- [x] Mock message dialogs in headless tests so error paths cannot hang the suite.
+- [x] Cover file selection/drop validation and essential settings propagation.
 
 ### 5.6 Optional model regression check
 

@@ -70,7 +70,8 @@ class TranscriptionRunner(QObject):
         self.stdout_buffer = LineBuffer()
         self.stderr_buffer = LineBuffer()
 
-    def start(self, script, source, language):
+    def start(self, script, source, language, *, device="auto", words=False,
+              group_sec=120, no_raw=False):
         if self.process is not None:
             raise RuntimeError("A transcription process is already running")
         self.cancelled = False
@@ -86,9 +87,14 @@ class TranscriptionRunner(QObject):
         self.process = process
         process.setProcessEnvironment(env)
         process.setProgram(sys.executable)
-        process.setArguments([
-            "-u", str(script), str(source), "--language", language, "--events",
-        ])
+        arguments = ["-u", str(script), str(source), "--language", language,
+                     "--device", device, "--group-sec", str(group_sec)]
+        if words:
+            arguments.append("--words")
+        if no_raw:
+            arguments.append("--no-raw")
+        arguments.append("--events")
+        process.setArguments(arguments)
         process.readyReadStandardOutput.connect(self._on_stdout)
         process.readyReadStandardError.connect(self._on_stderr)
         process.finished.connect(self._on_finished)
@@ -119,6 +125,8 @@ class TranscriptionRunner(QObject):
                 if not isinstance(event, dict) or event.get("v") != 1:
                     raise ValueError("Unsupported event")
                 kind = event.get("event")
+                if not isinstance(kind, str) or not kind:
+                    raise ValueError("Missing event kind")
                 if kind in _KNOWN_EVENTS and not _valid_event(event):
                     raise ValueError("Invalid event payload")
                 if kind not in _KNOWN_EVENTS:

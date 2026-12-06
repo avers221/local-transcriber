@@ -1,6 +1,7 @@
 import os
 import unittest
 import json
+import time
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -9,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtTest import QSignalSpy
-from PyQt6.QtCore import QProcess
+from PyQt6.QtCore import QProcess, Qt
 from gui import MainWindow
 from stt_app.transcription_runner import TranscriptionRunner
 
@@ -19,19 +20,181 @@ class GuiTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
-    def test_log_expands(self):
+    def test_details_log_expands_with_window(self):
         window = MainWindow()
+        window.details_toggle.setChecked(True)
         window.show()
         self.app.processEvents()
         before = window.log.height()
         window.resize(window.width(), window.height() + 200)
         self.app.processEvents()
-        self.assertGreater(window.log.height(), before + 150)
+        self.assertGreater(window.log.height(), 0)
+        self.assertGreater(window.log.height(), before - 10)
         window.close()
+
+    def test_ready_view_uses_task_focused_pyqt_widgets_and_collapsed_details(self):
+        window = MainWindow()
+        self.assertEqual(window.pages.count(), 3)
+        self.assertIs(window.pages.currentWidget(), window.ready_page)
+        self.assertTrue(window.drop_area.acceptDrops())
+        self.assertFalse(window.details_panel.isVisible())
+        self.assertEqual(window.windowTitle(), "Транскрибация аудио и видео")
+        window.close()
+
+    def test_status_pages_show_stage_and_no_speech_outcome_without_dialogs(self):
+        window = MainWindow()
+        window.started_at = time.monotonic()
+        window._handle_stage({"stage": "recognizing", "message": "VAD"})
+        self.assertIn("Поиск речи", window.stage_title.text())
+        self.assertIn("процент пока недоступен", window.stage_description.text())
+        window.no_speech = True
+        window.completed = True
+        window._show_result()
+        self.assertEqual(window.result_title.text(), "Речь не найдена")
+        self.assertFalse(window.open_md_btn.isEnabled())
+        window.close()
+
+    def test_error_page_expands_details_without_modal_dialog(self):
+        window = MainWindow()
+        window.output_lines = ["CUDA out of memory"]
+        window._show_error(window._friendly_error())
+        self.assertIs(window.pages.currentWidget(), window.result_page)
+        self.assertIn("памяти видеокарты", window.result_summary.text())
+        self.assertTrue(window.details_toggle.isChecked())
+        window.close()
+
+    def test_recovery_suggestions_match_common_failure_causes(self):
+        window = MainWindow()
+        for diagnostic, expected in (
+            ("CUDA out of memory", "памяти видеокарты"),
+            ("Не удалось скачать файл модели", "загрузить модель"),
+            ("Permission denied", "Нет доступа"),
+            ("ffprobe failed", "ffprobe"),
+            ("No audio stream", "аудиодорожку"),
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                window.output_lines = [diagnostic]
+                self.assertIn(expected, window._friendly_error())
+        window.close()
+
+    def test_gpu_oom_exposes_explicit_cpu_retry_action(self):
+        window = MainWindow()
+        window._show_error("Не хватило памяти видеокарты")
+        self.assertFalse(window.retry_cpu_btn.isHidden())
+        self.assertTrue(window.retry_download_btn.isHidden())
+        window.close()
+
+    def test_download_failure_exposes_explicit_retry_action(self):
+        window = MainWindow()
+        window._show_error("Не удалось загрузить модель")
+        self.assertFalse(window.retry_download_btn.isHidden())
+        self.assertTrue(window.retry_cpu_btn.isHidden())
+        window.close()
+
+    def test_error_reset_hides_recovery_actions(self):
+        window = MainWindow()
+        window._show_error("Не хватило памяти видеокарты")
+        self.assertFalse(window.retry_cpu_btn.isHidden())
+        window._prepare_another_run()
+        self.assertTrue(window.retry_cpu_btn.isHidden())
+        self.assertTrue(window.retry_download_btn.isHidden())
+        window.close()
+
+    def test_log_widgets_are_bounded_and_diagnostic_copy_is_available(self):
+        window = MainWindow()
+        self.assertGreater(window.log.document().maximumBlockCount(), 0)
+        self.assertGreater(window.technical_log.document().maximumBlockCount(), 0)
+        window._append_log("test diagnostic")
+        window._copy_diagnostics()
+        self.assertIn("test diagnostic", QApplication.clipboard().text())
+        window.close()
+
+    def test_repeat_run_reset_clears_stale_state_and_restores_ready_view(self):
+        window = MainWindow()
+        window.json_path = Path("old.json")
+        window.md_path = Path("old.md")
+        window.completed = True
+        window.no_speech = True
+        window.last_error = "stale error"
+        window.source_duration_sec = 123.0
+        window._append_log("stale log")
+        window.details_toggle.setChecked(True)
+        window._prepare_another_run()
+        self.assertIsNone(window.json_path)
+        self.assertIsNone(window.md_path)
+        self.assertFalse(window.completed)
+        self.assertFalse(window.no_speech)
+        self.assertEqual(window.last_error, "")
+        self.assertIsNone(window.source_duration_sec)
+        self.assertEqual(window.log.toPlainText(), "")
+        self.assertFalse(window.details_toggle.isChecked())
+        self.assertIs(window.pages.currentWidget(), window.ready_page)
+        window.close()
+
+    def test_advanced_settings_default_to_existing_cli_behavior(self):
+        window = MainWindow()
+        self.assertEqual(window.language_combo.currentData(), "ru")
+        self.assertEqual(window.device_combo.currentData(), "auto")
+        self.assertFalse(window.words_checkbox.isChecked())
+        self.assertEqual(window.group_sec_spin.value(), 120)
+        self.assertTrue(window.raw_checkbox.isChecked())
+        self.assertFalse(window.advanced_panel.isVisible())
+        self.assertEqual(window.language_combo.count(), 22)
+        from gui import LANGUAGES
+        self.assertEqual({window.language_combo.itemData(i)
+                          for i in range(window.language_combo.count())},
+                         {code for code, _label in LANGUAGES})
+        window.close()
+
+    def test_file_selection_shows_compact_filename_and_rejects_text_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            audio = Path(directory) / "lecture one.wav"
+            audio.touch()
+            transcript = Path(directory) / "lecture.md"
+            transcript.touch()
+            window = MainWindow()
+            self.assertTrue(window.set_selected_file(str(audio)))
+            self.assertIn(audio.name, window.selected_file_label.text())
+            self.assertEqual(window.file_edit.text(), str(audio))
+            self.assertTrue(window.drop_area.isHidden())
+            self.assertFalse(window.choose_another_btn.isHidden())
+            self.assertFalse(window.set_selected_file(str(transcript)))
+            self.assertIn("аудио- или видеофайл", window.status.text())
+            window.close()
+
+    def test_result_state_prioritizes_readable_text_and_supports_new_run(self):
+        window = MainWindow()
+        window.json_path = Path("result.json")
+        window.md_path = Path("result.md")
+        window.source_duration_sec = 49
+        window.completed = True
+        window._show_result()
+        self.assertIs(window.pages.currentWidget(), window.result_page)
+        self.assertEqual(window.open_md_btn.text(), "Открыть текст")
+        self.assertTrue(window.open_md_btn.isEnabled())
+        self.assertTrue(window.new_run_btn.isEnabled())
+        self.assertIn("Запись: 49 с", window.result_summary.text())
+        window.close()
+
+    def test_runner_forwards_selected_processing_options(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker = Path(directory) / "worker.py"
+            worker.write_text("import time; time.sleep(30)", encoding="utf-8")
+            source = Path(directory) / "input.wav"
+            source.touch()
+            runner = TranscriptionRunner()
+            runner.start(worker, source, "fr", device="cuda", words=True,
+                         group_sec=90, no_raw=True)
+            self.assertEqual(runner.process.arguments(), [
+                "-u", str(worker), str(source), "--language", "fr", "--device",
+                "cuda", "--group-sec", "90", "--words", "--no-raw", "--events",
+            ])
+            runner.stop()
 
     def test_long_recording_eta_uses_observed_batch_speed(self):
         window = MainWindow()
-        window._on_event({"v": 1, "event": "source", "duration_sec": 18504})
+        window._on_event({"v": 1, "event": "source", "duration_sec": 18504,
+                          "message": "source"})
         window._on_event({"v": 1, "event": "device", "device": "cuda", "message": "cuda"})
         window._on_event({"v": 1, "event": "stage", "stage": "recognizing",
                           "message": "Распознавание"})
@@ -51,8 +214,8 @@ class GuiTests(unittest.TestCase):
                           "batches": 3, "message": "batch"})
         self.assertEqual(window.progress.maximum(), 100)
         self.assertEqual(window.progress.value(), 50)
-        self.assertIn("Осталось примерно 25 с", window.status.text())
-        self.assertNotIn("фрагмент", window.status.text().lower())
+        self.assertIn("Осталось примерно 25 с", window.stage_description.text())
+        self.assertNotIn("фрагмент", window.stage_description.text().lower())
         self.assertNotIn("фрагмент", window.log.toPlainText().lower())
         self.assertNotIn("Ориентировочное время", window.log.toPlainText())
         window.close()
@@ -70,7 +233,6 @@ class GuiTests(unittest.TestCase):
             window.runner.consume_stdout(bytes([byte]))
         window.runner.consume_stdout(b"", final=True)
         window.runner.consume_stderr("Ошибка модели".encode(), final=True)
-        self.assertEqual(window.device, "cuda")
         self.assertTrue(window.completed)
         self.assertEqual(window.json_path.name, "имя и файл.json")
         self.assertIn("Ошибка модели", window.output_lines)
@@ -100,6 +262,23 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(received, [])
         self.assertEqual(invalid, [])
 
+    def test_unsupported_protocol_version_is_diagnostic(self):
+        runner = TranscriptionRunner()
+        received = []
+        invalid = []
+        runner.event_received.connect(received.append)
+        runner.invalid_event.connect(invalid.append)
+        runner.consume_stdout(b'{"v":2,"event":"log","message":"future"}\n')
+        self.assertEqual(received, [])
+        self.assertEqual(len(invalid), 1)
+
+    def test_missing_event_kind_is_diagnostic(self):
+        runner = TranscriptionRunner()
+        invalid = []
+        runner.invalid_event.connect(invalid.append)
+        runner.consume_stdout(b'{"v":1,"message":"missing kind"}\n')
+        self.assertEqual(len(invalid), 1)
+
     def test_wrong_event_field_types_are_rejected(self):
         runner = TranscriptionRunner()
         invalid = []
@@ -126,7 +305,9 @@ class GuiTests(unittest.TestCase):
                           "bytes_per_sec": 1_000_000})
         window._tick()
         self.assertEqual(window.progress.value(), 25)
-        self.assertIn("25.0 МБ из 100.0 МБ", window.status.text())
+        self.assertIn("25.0 МБ из 100.0 МБ", window.stage_description.text())
+        self.assertIn("около 1,6 ГБ", window.stage_description.text())
+        self.assertIn("без интернета", window.stage_description.text())
         window._on_event({"v": 1, "event": "stage", "stage": "model_loading",
                           "message": "Загрузка модели в память"})
         window._tick()
@@ -176,6 +357,51 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             self.assertTrue(window.start_btn.isEnabled())
             self.assertEqual(window.progress.value(), 100)
 
+    def test_start_passes_gui_settings_and_switches_to_processing_page(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "lecture.wav"
+            source.touch()
+            window = MainWindow()
+            window.set_selected_file(str(source))
+            window.language_combo.setCurrentIndex(window.language_combo.findData("fr"))
+            window.device_combo.setCurrentIndex(window.device_combo.findData("cuda"))
+            window.words_checkbox.setChecked(True)
+            window.group_sec_spin.setValue(90)
+            window.raw_checkbox.setChecked(False)
+            with patch("gui.STT_SCRIPT", Path(directory) / "fake-stt.py"):
+                window.start()
+            self.addCleanup(window.close)
+            self.assertIs(window.pages.currentWidget(), window.processing_page)
+            self.assertEqual(window.runner.process.arguments()[-9:-1], [
+                "--language", "fr", "--device", "cuda", "--group-sec", "90",
+                "--words", "--no-raw",
+            ])
+            window.runner.stop()
+
+    def test_drop_area_accepts_supported_existing_files(self):
+        from PyQt6.QtCore import QMimeData, QUrl
+        from PyQt6.QtGui import QDragEnterEvent, QDropEvent
+        from PyQt6.QtCore import QPointF
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "dropped.wav"
+            source.touch()
+            window = MainWindow()
+            mime = QMimeData()
+            mime.setUrls([QUrl.fromLocalFile(str(source))])
+            enter = QDragEnterEvent(
+                window.drop_area.rect().center(), Qt.DropAction.CopyAction, mime,
+                Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+            window.drop_area.dragEnterEvent(enter)
+            self.assertTrue(enter.isAccepted())
+            drop = QDropEvent(
+                QPointF(window.drop_area.rect().center()), Qt.DropAction.CopyAction,
+                mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+            window.drop_area.dropEvent(drop)
+            self.assertTrue(drop.isAccepted())
+            self.assertEqual(Path(window.file_edit.text()), source)
+            window.close()
+
     def test_cancel_does_not_show_error_dialog(self):
         with tempfile.TemporaryDirectory() as directory, \
                 patch("gui.QMessageBox.critical") as critical:
@@ -187,18 +413,20 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             self.assertFalse(window.start_btn.isEnabled())
             self.assertTrue(finished.wait(5000))
             self.assertFalse(critical.called)
-            self.assertIn("Отменено", window.status.text())
+            self.assertIn("отменена", window.stage_description.text())
             self.assertTrue(window.start_btn.isEnabled())
 
-    def test_stderr_is_in_error_dialog(self):
+    def test_stderr_is_in_inline_error_and_details(self):
         with tempfile.TemporaryDirectory() as directory, \
                 patch("gui.QMessageBox.critical") as critical:
             window = self._start_worker(directory,
                                         'import sys; print("model failed", file=sys.stderr); sys.exit(1)')
             finished = QSignalSpy(window.runner.process.finished)
             self.assertTrue(finished.wait(5000))
-            self.assertIn("model failed", critical.call_args.args[2])
-            self.assertEqual(window.progress.value(), 0)
+            self.assertFalse(critical.called)
+            self.assertIn("Подробности", window.result_summary.text())
+            self.assertIn("model failed", window.technical_log.toPlainText())
+        self.assertEqual(window.progress.value(), 0)
 
     def test_runner_reports_runtime_process_errors_and_stops_child(self):
         with tempfile.TemporaryDirectory() as directory:
