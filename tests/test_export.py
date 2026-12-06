@@ -11,6 +11,7 @@ from stt import run
 from stt_app.export import (build_json, build_markdown, output_paths_for,
                             save_outputs, segments_to_dicts)
 from stt_app.reporting import Reporter
+from stt_app.model_download import MODEL_REVISION
 
 
 class ExportTests(unittest.TestCase):
@@ -44,6 +45,7 @@ class ExportTests(unittest.TestCase):
         markdown = build_markdown(source, 140, "model", segments, 120)
 
         self.assertEqual(data["schema_version"], "1.0")
+        self.assertEqual(data["processing"]["model_revision"], MODEL_REVISION)
         self.assertEqual(data["segments"], segments)
         self.assertIn("**[00:00:00]** First paragraph. Second paragraph.", markdown)
 
@@ -135,6 +137,48 @@ class ExportTests(unittest.TestCase):
             emitted = [json.loads(line) for line in events.getvalue().splitlines()]
             self.assertEqual(emitted[-1]["event"], "completed")
             self.assertEqual(emitted[-1]["json_path"], str(json_path))
+
+    def test_run_preserves_options_words_raw_and_timestamp_grouping(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "lecture.wav"
+            source.touch()
+            word = SimpleNamespace(start=0.1, end=0.5, text="A")
+            segments = [SimpleNamespace(start=0, end=2, text="A.", words=[word]),
+                        SimpleNamespace(start=2, end=4, text="B.", words=[])]
+            raw = [SimpleNamespace(text="a"), SimpleNamespace(text="b")]
+            events = io.StringIO()
+            args = argparse.Namespace(input=source, group_sec=2, words=True,
+                                      no_raw=False, language="ru", device="cpu")
+            with patch("stt.probe_duration", return_value=4), \
+                    patch("stt.transcribe", return_value=(segments, raw, "cpu")):
+                run(args, Reporter(True, events))
+            json_path, md_path = output_paths_for(source)
+            payload = json.loads(json_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["segments"][0]["words"], [
+                {"start": 0.1, "end": 0.5, "text": "A"}])
+            self.assertEqual([part["raw_text"] for part in payload["segments"]],
+                             ["a", "b"])
+            markdown = md_path.read_text(encoding="utf-8")
+            self.assertIn("**[00:00:00]** A.", markdown)
+            self.assertIn("**[00:00:02]** B.", markdown)
+
+    def test_run_supports_empty_segments_and_no_raw(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "silent.wav"
+            source.touch()
+            events = io.StringIO()
+            args = argparse.Namespace(input=source, group_sec=120, words=False,
+                                      no_raw=True, language="ru", device="cpu")
+            with patch("stt.probe_duration", return_value=3), \
+                    patch("stt.transcribe", return_value=([], [], "cpu")):
+                run(args, Reporter(True, events))
+            json_path, md_path = output_paths_for(source)
+            payload = json.loads(json_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["segments"], [])
+            self.assertIn("Длительность: 00:00:03", md_path.read_text(encoding="utf-8"))
+            emitted = [json.loads(line) for line in events.getvalue().splitlines()]
+            self.assertIn("warning", [event["event"] for event in emitted])
+            self.assertEqual(emitted[-1]["event"], "completed")
 
     def test_run_does_not_emit_completed_when_output_save_fails(self):
         with tempfile.TemporaryDirectory() as directory:

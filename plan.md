@@ -510,19 +510,20 @@ will suit every OS and PyTorch build.
 
 ### 4.3 Keep scripts and documentation synchronized
 
-- [ ] Update `install.sh`, `install.bat`, `run.sh`, `run.bat`, and `README.md`
-      together whenever setup or launch behavior changes.
-- [ ] Document overwrite behavior, new settings, and relevant limitations.
-- [ ] Keep the plan's English documentation separate from the application's
+- [x] Keep `README.md` synchronized with UI/output changes. Installer and launcher
+      scripts remain unchanged because setup behavior did not change.
+- [x] Document overwrite behavior, new settings, and relevant limitations.
+- [x] Keep the plan's English documentation separate from the application's
       existing Russian user-facing messaging conventions.
 
 ### 4.4 Record the model revision in output metadata
 
-- [ ] Include the exact model revision alongside the model identifier.
-- [ ] Review output-schema compatibility and repository versioning rules before
-      changing the result format.
-- [ ] Update examples and format tests as appropriate.
-- [ ] Preserve segment structure unless an explicitly versioned change is intended.
+- [x] Include the exact model revision alongside the model identifier.
+- [x] Review output-schema compatibility and repository versioning rules: add
+      processing metadata while keeping the segment structure unchanged and the
+      existing schema version at 1.0.
+- [x] Update format tests; checked-in expected output remains transcript-focused.
+- [x] Preserve segment structure without a version bump.
 
 ## 5. Test Improvements
 
@@ -531,14 +532,14 @@ Prioritize the file-to-results workflow.
 
 ### 5.1 Fast workflow and export tests
 
-- [ ] Exercise `run()` with mocked transcription and real temporary output files.
-- [ ] Verify directory creation, JSON structure, Markdown content, and completion
+- [x] Exercise `run()` with mocked transcription and real temporary output files.
+- [x] Verify directory creation, JSON structure, Markdown content, and completion
       events.
-- [ ] Cover empty results, `--words`, `--no-raw`, timestamps, and paragraph grouping.
-- [ ] Cover existing outputs, temporary-write failures, replacement failures, and
+- [x] Cover empty results, `--words`, `--no-raw`, timestamps, and paragraph grouping.
+- [x] Cover existing outputs, temporary-write failures, replacement failures, and
       failure while saving the second output.
-- [ ] Verify that errors do not emit completion or prematurely destroy old outputs.
-- [ ] Test positive-value validation for paragraph duration.
+- [x] Verify that errors do not emit completion or prematurely destroy old outputs.
+- [x] Test positive-value validation for paragraph duration.
 
 ### 5.2 Protocol and ETA tests
 
@@ -554,10 +555,10 @@ Prioritize the file-to-results workflow.
 
 ### 5.3 Media integration tests
 
-- [ ] Generate small WAV, MP4, MKV, and WebM fixtures using FFmpeg.
-- [ ] Verify real probe behavior, including missing stream-duration metadata.
-- [ ] Verify rejection of files without audio.
-- [ ] Cover a video/audio duration mismatch for the chosen fallback policy.
+- [x] Generate small media fixtures with FFmpeg, including WAV and real MKV/WebM.
+- [x] Verify real probe behavior, including missing stream-duration metadata.
+- [x] Verify rejection of files without audio.
+- [x] Cover a video/audio duration mismatch for the chosen fallback policy.
 
 ### 5.4 Installer tests
 

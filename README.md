@@ -159,6 +159,7 @@ python stt.py example/lecture_example.wav
   "created": "...",
   "source":     { "name": "...", "duration_sec": 10.16 },
   "processing": { "model": "ai-sage/GigaAM-Multilingual-v2",
+                  "model_revision": "c9d7aee4afe99fcc50064ac3ebab35d7db6fbc36",
                   "language": "ru", "device": "cpu",
                   "segmentation": "vad (built into the model's transcribe_longform)" },
   "segments": [
@@ -168,6 +169,10 @@ python stt.py example/lecture_example.wav
   ]
 }
 ```
+
+`model_revision` records the exact pinned model repository commit used for
+download and inference. Adding this processing metadata does not change the
+segment structure or `schema_version`.
 
 - `text` — текст с пунктуацией и заглавными буквами (голова e2e);
 - `raw_text` — необработанный текст без пунктуации (голова raw);

@@ -7,6 +7,8 @@ import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .model_download import MODEL_REVISION
+
 SCHEMA_VERSION = "1.0"
 
 # Windows reserved device names (cannot be used as file/directory names).
@@ -77,13 +79,14 @@ def segments_to_dicts(e2e_segments, raw_segments, include_words: bool,
 
 
 def build_json(source: Path, duration: float, model_id: str, language: str,
-               device: str, segments: list) -> dict:
+               device: str, segments: list, model_revision: str = MODEL_REVISION) -> dict:
     return {
         "schema_version": SCHEMA_VERSION,
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source": {"name": source.name, "duration_sec": round(duration, 3)},
         "processing": {
             "model": model_id,
+            "model_revision": model_revision,
             "language": language,
             "device": device,
             "segmentation": "vad (built into the model's transcribe_longform)",
