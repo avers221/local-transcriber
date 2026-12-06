@@ -1,0 +1,660 @@
+# Project Improvement Plan
+
+## Goal
+
+Improve reliability, usability, and maintainability without turning this small
+local transcription tool into a general-purpose platform.
+
+This document consolidates the architecture, testing, installation, and UX/UI
+recommendations from the project review. It is a proposed backlog, not a record
+of implemented changes. Items that require a product or technical decision are
+identified explicitly.
+
+## Review Baseline
+
+- Reviewed the CLI, GUI, internal modules, tests, installation and launch scripts,
+  README, and relevant parts of the pinned model implementation.
+- All 39 existing tests passed during the review.
+- `pip check` reported no broken requirements in the reviewed environment.
+- A full transcription run was not performed during the review.
+- Confirmed that generated, seekable Matroska and WebM files can expose container
+  duration without the audio-stream duration fields required by the current
+  probe implementation.
+- Reproduced an incomplete ETA result for a non-default warmup configuration
+  when inference elapsed time is absent from events.
+
+## Architectural Guardrails
+
+Preserve the existing strengths:
+
+- Local transcription with one pinned model.
+- The model's built-in VAD and long-form segmentation; no application-level
+  chunking or replacement VAD.
+- A thin GUI that runs the CLI in a separate process and does not import the
+  model or inference libraries.
+- Versioned JSON Lines events between the CLI and GUI, with diagnostics on
+  stderr rather than parsing human-readable CLI output.
+- Separate model asset preparation followed by offline model construction.
+- Isolated adapters for GigaAM and Hugging Face internal progress interfaces.
+- JSON as the primary machine-readable output and Markdown as readable output.
+- Existing output naming conventions and Windows filename safeguards.
+- Cancellation that ends the worker without treating user cancellation as an
+  error; no promise of partial transcription recovery.
+
+Avoid a rewrite, a GUI framework migration, unnecessary dependencies, or broad
+abstractions. Keep changes compatible with repository guidance in `AGENTS.md`.
+
+## 1. Core Reliability
+
+### 1.1 Support valid media with missing stream-duration metadata
+
+**Location:** `stt.py`, `probe_duration()`; `tests/test_stt.py`.
+
+The current probe requires `duration` or `duration_ts` on the selected audio
+stream. Valid MKV and WebM inputs may lack both, despite being decodable.
+
+- [ ] Distinguish a missing audio stream from missing duration metadata.
+- [ ] Choose and implement a fallback for unavailable audio-stream duration.
+- [ ] Do not unconditionally substitute video/container duration: it can differ
+      from the audio duration.
+- [ ] Revisit the test that currently requires rejection when only container
+      duration is available.
+- [ ] Add real FFmpeg-based format tests rather than relying only on mocked
+      probe responses.
+
+**Decision required:** use an additional audio-packet probing pass, or allow
+processing without an exact duration until audio decoding makes it available.
+Evaluate cost, accuracy, and compatibility with current output metadata.
+
+**Acceptance criteria:** valid MKV/WebM audio is not rejected solely because
+stream-duration metadata is absent; files without audio still receive a clear
+error; duration is not silently taken from a longer video track.
+
+### 1.2 Protect existing results during saving
+
+**Location:** the saving portion of `run()` in `stt.py`.
+
+The current implementation truncates final files before writing. An interrupted
+write or disk error can damage an earlier result or leave mismatched outputs.
+
+- [ ] Build both output representations before replacing existing results.
+- [ ] Write temporary files in the destination directory.
+- [ ] Replace final files using `os.replace()` after successful temporary writes.
+- [ ] Handle temporary-file cleanup on failure.
+- [ ] Emit `completed` only after both outputs have been saved successfully.
+- [ ] Define and document the existing-result overwrite policy for CLI and GUI.
+
+**Decision required:** silently replace existing results or warn/require explicit
+confirmation. Keep CLI automation and GUI expectations in mind.
+
+**Limitation:** replacing each file atomically is not a transaction across two
+files. Do not claim that this eliminates every mixed-generation result case.
+
+**Acceptance criteria:** a failure while preparing or writing temporary outputs
+does not truncate existing final files; save errors never produce a success event.
+
+### 1.3 Validate events at the process boundary
+
+**Location:** `stt_app/transcription_runner.py`; event consumers in `gui.py`.
+
+Checking only that input is a dictionary with `v == 1` allows incomplete events
+to reach handlers that index mandatory fields.
+
+- [ ] Validate the protocol version and event kind.
+- [ ] Validate required fields and basic value types for known event kinds.
+- [ ] Define handling of unknown event kinds explicitly.
+- [ ] Route malformed events to diagnostics without raising in Qt handlers.
+- [ ] Keep validation lightweight; do not add a schema framework solely for this.
+
+**Acceptance criteria:** incomplete `completed`, `stage`, download, and inference
+events do not crash GUI handlers; valid existing events remain compatible.
+
+### 1.4 Reject invalid options early
+
+- [ ] Require a positive `--group-sec` value before inference starts.
+- [ ] Parse and validate installer arguments before creating a virtual environment
+      or updating pip.
+- [ ] Cover invalid values and arguments with tests.
+
+## 2. Focused Refactoring and Cleanup
+
+### 2.1 Separate export responsibilities from CLI orchestration
+
+**Locations:** `stt.py`; proposed `stt_app/export.py`.
+
+- [ ] Move JSON and Markdown generation into a cohesive export module.
+- [ ] Move output path and filename rules with the export responsibilities.
+- [ ] Keep `sanitize_name()` behavior, including Windows reserved names,
+      trailing characters, stable shortening, and length safeguards.
+- [ ] Place safe output writing alongside export code.
+- [ ] Extract conversion of model segment objects into plain dictionaries into
+      a separately testable function.
+- [ ] Leave argument parsing and workflow orchestration in `stt.py`.
+- [ ] Update tests to import helpers from their owning modules rather than
+      relying on incidental re-exports.
+
+Do not split every helper into a separate module or introduce a class hierarchy.
+
+### 2.2 Make the ETA result contract consistent
+
+**Location:** `stt_app/reporting.py`, `InferenceEta`.
+
+- [ ] Construct a common result containing all expected fields in every branch.
+- [ ] Compute readiness and ETA without repeatedly assembling nearly identical
+      dictionaries.
+- [ ] Ensure warmup results include processed and total audio durations.
+- [ ] Remove unused stored state such as `total`, `total_audio_sec`, and
+      `started_at` if it remains unnecessary after refactoring.
+- [ ] Correct the sample annotation to reflect floating-point audio durations.
+- [ ] Preserve observed-throughput estimation rather than introducing fixed
+      CPU/GPU speed coefficients.
+
+### 2.3 Simplify GUI state and handlers
+
+**Location:** `gui.py`.
+
+- [ ] Extract per-run initialization into `_reset_run_state()`.
+- [ ] Split the large event handler into focused download, inference, stage,
+      and completion handlers.
+- [ ] Remove stored device state if it is not displayed or otherwise used.
+- [ ] Replace persistent `recognize_started` state with a local condition if it
+      is only needed when handling a stage event.
+- [ ] Keep the process runner responsible for process lifetime and stream decoding.
+
+Do not introduce a full MVC layer, an event bus, or a generic state-machine
+framework for this window.
+
+### 2.4 Bound diagnostic widget memory
+
+- [ ] Set reasonable `setMaximumBlockCount()` limits on both log widgets.
+- [ ] Retain the bounded diagnostic tail needed for error reporting.
+- [ ] Treat persistent full-log files as a separate decision, not an automatic
+      logging subsystem expansion.
+
+## 3. UX/UI Redesign
+
+### 3.0 Agreed technology and design decisions
+
+These decisions are settled for this improvement cycle, not open framework
+selection questions. Implementation details may be adjusted to fit the existing
+code, but changing the UI stack requires a separate discussion.
+
+#### Framework and process architecture
+
+- **Retain PyQt6 and Qt Widgets.** The planned interactions can all be implemented
+  with the framework already used by the application.
+- Do not migrate to Qt Quick/QML, Electron, a browser frontend, or another GUI
+  toolkit. Animated, heavily custom interfaces are not a requirement here.
+- Do not add a third-party widget suite or theme package for the initial redesign.
+- Keep inference in the CLI subprocess, connected through `QProcess` and the
+  versioned event protocol. A UI redesign must not move model loading into the
+  window, the Qt event loop, or a GUI worker thread.
+- Extend CLI argument forwarding for GUI settings where necessary; keep workflow
+  and inference logic out of presentation code.
+
+#### Visual direction
+
+- Build a restrained desktop interface, not a web dashboard or an elaborate
+  custom-painted skin.
+- Use standard widgets, a system-aware palette, and a small amount of targeted
+  Qt Style Sheets (QSS) for hierarchy and component treatment.
+- Use consistent spacing, initially based on an 8/16/24 logical-pixel rhythm;
+  adjust through layouts and size policies rather than fixed screen coordinates.
+- Make the task title, selected recording, current stage, and next action more
+  prominent than model names, filenames of model assets, or diagnostic messages.
+- Keep one primary action per presentation state. Secondary actions must remain
+  discoverable without competing visually with the main action.
+- Use icons only as supporting cues. Status and important actions must remain
+  understandable from text without depending on icon recognition or color.
+- Follow the available system light/dark appearance, and verify contrast on each
+  target platform. Qt does not guarantee identical theme behavior across OSes.
+- Avoid fixed foreground/background combinations that break selection, disabled
+  controls, focus indicators, or dark themes.
+- Do not add a theme-selection preference or persistence/config subsystem merely
+  to support this redesign.
+- Keep application labels and messages Russian. English labels in this plan's
+  wireframes describe meaning, not a localization change.
+
+#### Qt implementation mapping
+
+| Requirement | Preferred existing Qt facilities |
+| --- | --- |
+| Ready, processing, and result content | `QStackedWidget` where useful, with shared window controls kept outside pages |
+| File drop area | A small widget with `setAcceptDrops()`, `dragEnterEvent()`, and `dropEvent()` |
+| File and result cards | `QFrame`, `QLabel`, standard layouts, and size policies |
+| Stage, elapsed time, and progress | `QLabel`, `QProgressBar`, and the existing timer/event stream |
+| Collapsible advanced settings/details | `QToolButton` controlling a standard container widget |
+| Language and device settings | `QComboBox` |
+| Diagnostic copying | `QApplication.clipboard()` |
+| Opening output files and directories | Existing `QDesktopServices` integration |
+| Appearance | System palette, standard icons where suitable, limited QSS |
+| Resizing and high-DPI behavior | Qt 6 scaling support, layouts, and size policies |
+
+These are implementation preferences, not a mandate to wrap every Qt widget in
+a new application class. Extract small components only when they clarify layout,
+behavior, or testing. Presentation states do not require a generic state-machine
+framework, a full MVC architecture, or a new event bus.
+
+#### Plan versus a custom agent skill
+
+For this cycle, keep concrete design decisions, work items, and acceptance
+criteria in this plan. Keep permanent repository constraints in `AGENTS.md`.
+Do not create a custom UX/UI skill now or duplicate these documents into one.
+
+If UI refactoring later becomes a recurring workflow, consider a project skill at
+`.opencode/skills/pyqt-ux-refactor/SKILL.md`. It should reference this plan and the
+repository rules and describe a repeatable process: inspect the existing screen,
+identify states, change one coherent slice, verify events and cancellation, run
+tests, and check themes/scaling/keyboard access. It would complement the plan,
+not replace the backlog or introduce new product requirements.
+
+### Design objective
+
+Users should understand the application without reading a technical log:
+
+1. Select a recording.
+2. Understand what is happening.
+3. Open the resulting text.
+
+### 3.1 Organize the screen around three states
+
+#### Ready
+
+- [ ] Show file selection, essential settings, and one primary Transcribe action.
+- [ ] Avoid filling the initial screen with disabled result buttons.
+
+#### Processing
+
+- [ ] Show the selected file, current stage, progress, elapsed time, and ETA when
+      available.
+- [ ] Keep cancellation available and make its effect clear.
+- [ ] Disable settings that cannot change during a run.
+- [ ] Keep technical details collapsible rather than central.
+
+#### Finished
+
+- [ ] Show a clear success or no-speech outcome.
+- [ ] Display recording duration and processing time when available.
+- [ ] Offer result actions and an obvious way to transcribe another recording.
+
+These are presentation states, not a requirement for a state-machine framework.
+
+#### Reference layout: ready
+
+```text
++--------------------------------------------------------------+
+| Transcribe a recording                                       |
+| Audio and video are processed on this computer                |
+|                                                              |
+| +----------------------------------------------------------+ |
+| | Drop an audio or video file here                          | |
+| |                    [ Choose file ]                       | |
+| +----------------------------------------------------------+ |
+|                                                              |
+| Language: [ Russian v ]    Device: [ Automatic v ]             |
+| > Advanced settings                                          |
+|                                                              |
+|                                             [ Transcribe ]   |
++--------------------------------------------------------------+
+```
+
+After selection, replace the large drop area with a compact card containing the
+filename, directory, and Choose another file action. Do not add a queue or imply
+that several files can be processed together.
+
+#### Reference layout: processing
+
+```text
++--------------------------------------------------------------+
+| lecture.mp4                                                  |
+|                                                              |
+| Finding speech in the recording                              |
+| Identifying fragments to transcribe.                          |
+| A percentage is not available during this stage.              |
+|                                                              |
+| [ Indeterminate progress indicator                         ] |
+| Elapsed: 1 min 24 sec                            [ Cancel ]   |
+|                                                              |
+| > Details                                                    |
++--------------------------------------------------------------+
+```
+
+When measurable inference begins, replace the explanatory text and progress
+mode, not the whole window:
+
+```text
+Transcribing speech                                        42%
+[====================.................................       ]
+Speech processed: 18 of 43 minutes
+Approximately 3 minutes remaining | Elapsed: 2 minutes
+```
+
+The percentages and durations above are illustrative, not speed estimates or
+fixed timing coefficients. If only an early coarse ETA is available, label it
+as approximate rather than promising a precise finish time.
+
+During downloads, use the same primary status area for preparation, explaining
+the one-time download and privacy guarantees. Keep per-file byte progress honest;
+do not invent an aggregate total or mix download and inference percentages.
+
+### 3.2 Improve file selection
+
+- [ ] Add drag-and-drop for a single audio/video file.
+- [ ] Provide a visible drop area and a Choose file button.
+- [ ] Replace the large drop area with a compact selected-file card after selection.
+- [ ] Show the filename prominently and the directory as secondary information.
+- [ ] Provide a Choose another file action.
+- [ ] Preserve manual path entry if useful, without making it the main interaction.
+- [ ] Handle long paths without forcing them to dominate the layout.
+
+### 3.3 Explain stages and progress clearly
+
+Display meaningful stages:
+
+1. Checking the file.
+2. Downloading model assets, only if needed.
+3. Loading the model into memory.
+4. Finding speech with VAD.
+5. Transcribing speech.
+6. Saving results.
+
+- [ ] Show a prominent stage title with a brief explanation.
+- [ ] Use an indeterminate indicator when measurable progress is unavailable.
+- [ ] Do not invent an overall percentage across unrelated stages.
+- [ ] Label inference progress as processed speech duration, not total recording
+      position.
+- [ ] Make stage changes explicit when the progress indicator changes meaning.
+- [ ] Show elapsed time and approximate remaining time without implying precision.
+- [ ] Replace the absence-of-messages warning with neutral wording: computation
+      can legitimately continue without new events.
+
+### 3.4 Present first-run downloads as expected preparation
+
+- [ ] Show the model-download explanation only when assets are actually missing.
+- [ ] Explain that approximately 1.6 GB is downloaded once and cached.
+- [ ] Explain that subsequent use can work offline with a complete cache.
+- [ ] Reassure users that their recording is not uploaded.
+- [ ] Make filenames and file indices secondary technical information.
+- [ ] Show an overall download percentage only if the total byte count is known;
+      otherwise retain honestly labeled per-file progress.
+
+### 3.5 Move logs into collapsible details
+
+- [ ] Make current status, required action, and results the main content.
+- [ ] Move routine and technical messages into a collapsible Details section.
+- [ ] Expand relevant details automatically after an error.
+- [ ] Add Copy diagnostics.
+- [ ] Surface actionable warnings, especially no speech found, outside the log.
+
+### 3.6 Make readable text the primary result
+
+- [ ] Use Open text as the primary result action, opening the Markdown output.
+- [ ] Keep the Markdown format name in secondary text or a tooltip.
+- [ ] Offer Open folder as a secondary action and JSON as an alternative format.
+- [ ] Provide Transcribe another recording.
+- [ ] Distinguish a successful transcription from a completed run with no speech.
+
+Example structure, with final UI labels localized consistently with the app:
+
+```text
+Transcription ready
+Recording: 49 seconds | Processing time: 12 seconds
+
+[ Open text ]  [ Open folder ]
+Other formats: JSON
+
+[ Transcribe another recording ]
+```
+
+### 3.7 Make errors actionable
+
+- [ ] Provide specific explanations for GPU out-of-memory, failed downloads,
+      missing audio tracks, missing FFmpeg, and output permission/write errors.
+- [ ] Offer appropriate explicit actions such as Retry on CPU, Retry download,
+      Choose another file, and Details.
+- [ ] Preserve technical diagnostics without presenting a traceback as the main
+      user-facing explanation.
+- [ ] Do not silently switch devices or repeat expensive inference without consent.
+- [ ] Preserve cancellation behavior: user cancellation is not an error dialog.
+
+### 3.8 Expose useful settings without clutter
+
+Essential settings:
+
+- [ ] Recording language.
+- [ ] Processing device: Automatic, CPU, or NVIDIA GPU.
+
+Collapsible advanced settings:
+
+- [ ] Word-level timestamps.
+- [ ] Markdown paragraph duration.
+- [ ] Raw-text retention, if useful to the GUI audience.
+
+Language selection:
+
+- [ ] Offer the other languages supported by the pinned model.
+- [ ] Keep Russian easy to select and preserve sensible defaults.
+- [ ] Explain that explicitly choosing a known language is preferable to automatic
+      detection for a single-language recording.
+
+### 3.9 Polish layout and accessibility
+
+- [ ] Use consistent spacing and clear visual hierarchy.
+- [ ] Keep one prominent primary action per screen state.
+- [ ] Emphasize the transcription task rather than the model's technical name.
+- [ ] Move model identification into secondary details or About information.
+- [ ] Respect system light/dark themes; avoid incompatible hardcoded colors.
+- [ ] Pair status colors with text rather than relying on color alone.
+- [ ] Check keyboard navigation and focus behavior.
+- [ ] Check display scaling at 125–200% and long filenames/paths.
+
+### 3.10 UI verification and completion criteria
+
+Automated behavior tests and visual checks serve different purposes. Passing
+offscreen Qt tests does not establish that a screen looks correct or works with
+every platform's theme and display scaling.
+
+- [ ] Verify ready, selected-file, processing, successful-result, no-speech,
+      cancelled, and error presentations. Error/cancellation variants do not
+      require introducing additional top-level pages if a shared layout suffices.
+- [ ] Confirm that ordinary operation does not require opening Details.
+- [ ] Confirm that the primary action and current stage can be identified at a
+      glance and that result actions are not shown as an initial wall of disabled
+      controls.
+- [ ] Confirm that repeated runs clear stale progress, errors, result paths, and
+      device-specific retry state.
+- [ ] Verify that every exposed setting reaches the CLI with the expected value.
+- [ ] Verify keyboard access, sensible tab order, visible focus, and cancellation.
+- [ ] Check resizing, long filenames/paths, system light/dark appearance, readable
+      disabled states, and scaling at 125%, 150%, and 200% where available.
+- [ ] Check target-platform appearance on Windows, Linux, and macOS where available;
+      record untested platforms explicitly rather than claiming coverage.
+- [ ] Run headless GUI tests with dialogs mocked; do not let modal dialogs hang
+      the automated suite.
+- [ ] Confirm that no model/inference imports or new UI dependencies were added
+      to accomplish presentation changes.
+
+## 4. Installation and Reproducibility
+
+### 4.1 Make CPU/CUDA selection reliable
+
+**Locations:** `install.sh`, `install.bat`.
+
+Changing the pip index does not by itself guarantee replacement of an already
+installed distribution that satisfies the requested package names.
+
+- [ ] Inspect the installed PyTorch build before deciding what to install.
+- [ ] Ensure an explicit CPU/CUDA selection actually changes the build when needed.
+- [ ] Verify the resulting installation rather than only reporting import success.
+- [ ] Do not report unconditional success for an explicit CUDA request when CUDA
+      remains unavailable; provide an actionable explanation.
+- [ ] Keep Windows and Unix behavior aligned.
+
+### 4.2 Define a reproducible tested environment
+
+- [ ] Document tested Python and PyTorch versions.
+- [ ] Add appropriate constraints for a reproducible supported environment.
+- [ ] Keep dependency updates deliberate and covered by tests.
+- [ ] Recheck the internal progress adapters when updating the model revision or
+      Hugging Face Hub interface.
+
+Do not freeze every dependency indiscriminately or assume one lock configuration
+will suit every OS and PyTorch build.
+
+### 4.3 Keep scripts and documentation synchronized
+
+- [ ] Update `install.sh`, `install.bat`, `run.sh`, `run.bat`, and `README.md`
+      together whenever setup or launch behavior changes.
+- [ ] Document overwrite behavior, new settings, and relevant limitations.
+- [ ] Keep the plan's English documentation separate from the application's
+      existing Russian user-facing messaging conventions.
+
+### 4.4 Record the model revision in output metadata
+
+- [ ] Include the exact model revision alongside the model identifier.
+- [ ] Review output-schema compatibility and repository versioning rules before
+      changing the result format.
+- [ ] Update examples and format tests as appropriate.
+- [ ] Preserve segment structure unless an explicitly versioned change is intended.
+
+## 5. Test Improvements
+
+The progress infrastructure is currently better covered than the final artifacts.
+Prioritize the file-to-results workflow.
+
+### 5.1 Fast workflow and export tests
+
+- [ ] Exercise `run()` with mocked transcription and real temporary output files.
+- [ ] Verify directory creation, JSON structure, Markdown content, and completion
+      events.
+- [ ] Cover empty results, `--words`, `--no-raw`, timestamps, and paragraph grouping.
+- [ ] Cover existing outputs, temporary-write failures, replacement failures, and
+      failure while saving the second output.
+- [ ] Verify that errors do not emit completion or prematurely destroy old outputs.
+- [ ] Test positive-value validation for paragraph duration.
+
+### 5.2 Protocol and ETA tests
+
+- [ ] Cover missing fields, wrong field types, unsupported versions, and the chosen
+      unknown-event policy.
+- [ ] Verify that malformed events produce diagnostics without GUI crashes.
+- [ ] Test all ETA return paths for a consistent set of fields.
+- [ ] Cover warmup, duplicate updates, and observed-throughput behavior.
+- [ ] Move pure ETA tests from `tests/test_gui.py` into reporting tests so they do
+      not require Qt.
+- [ ] Fix the slow-batch test to use monotonically increasing timestamps rather
+      than time values that move backward.
+
+### 5.3 Media integration tests
+
+- [ ] Generate small WAV, MP4, MKV, and WebM fixtures using FFmpeg.
+- [ ] Verify real probe behavior, including missing stream-duration metadata.
+- [ ] Verify rejection of files without audio.
+- [ ] Cover a video/audio duration mismatch for the chosen fallback policy.
+
+### 5.4 Installer tests
+
+- [ ] Preserve the existing early FFmpeg failure coverage.
+- [ ] Cover invalid arguments before environment changes.
+- [ ] Test CPU/CUDA selection, existing-installation handling, and verification
+      behavior using isolated/fake commands rather than installing large packages.
+
+### 5.5 GUI tests
+
+- [ ] Cover ready, processing, finished, no-speech, and error presentations.
+- [ ] Cover retry actions and reset behavior between runs.
+- [ ] Preserve process streaming, cancellation, and close-window cleanup tests.
+- [ ] Mock message dialogs in headless tests so error paths cannot hang the suite.
+- [ ] Cover file selection/drop validation and essential settings propagation.
+
+### 5.6 Optional model regression check
+
+- [ ] Add a separate opt-in run on `example/lecture_example.wav`.
+- [ ] Compare transcription text with `example/expected/` rather than comparing
+      volatile metadata such as creation time.
+- [ ] Keep this check out of the default fast unit-test suite.
+
+## 6. Explicitly Deferred Scope
+
+Do not add these without a separate request and design discussion:
+
+- Batch processing or a task queue.
+- Resume/checkpoint support for interrupted inference.
+- Multiple models or a model plugin architecture.
+- Speaker diarization.
+- A service or HTTP API.
+- A configuration subsystem.
+- Application-level VAD or audio chunking.
+- Task history.
+- An embedded transcript editor.
+
+An in-app text preview can be reconsidered later if opening an external text file
+proves inconvenient. It is not part of the initial UX redesign.
+
+## 7. Decisions to Resolve Before Implementation
+
+1. How should missing audio-stream duration be handled, and what cost is acceptable
+   for the fallback?
+2. What should happen when output files already exist in CLI and GUI workflows?
+3. How should unknown protocol event kinds be handled while validating known ones?
+4. Which advanced settings are genuinely useful to the GUI audience?
+5. What tested Python/PyTorch combinations and constraints should be supported?
+6. How should model-revision metadata be introduced under the output-schema policy?
+
+## 8. Suggested Delivery Order
+
+### Phase 1 — Reliable input and output
+
+1. Fix missing-duration handling for MKV/WebM.
+2. Define overwrite behavior and implement safer output writing.
+3. Add end-to-end orchestration tests with mocked inference and export tests.
+4. Validate options before expensive work.
+
+### Phase 2 — Simpler internal contracts
+
+1. Make ETA results consistent and clean up unused state.
+2. Validate process events.
+3. Extract export responsibilities from `stt.py`.
+4. Simplify GUI reset and event handling.
+5. Bound log widget memory.
+
+### Phase 3 — Main UX redesign
+
+1. Follow the agreed PyQt6 Widgets stack and visual direction in section 3.0;
+   implement a coherent ready/processing/result layout before visual polish.
+2. Add a selected-file card and drag-and-drop.
+3. Clarify stage/progress and first-run download messaging.
+4. Collapse technical logs and add diagnostic copying.
+5. Improve result actions and actionable error presentations.
+6. Verify the UI behavior and reset paths against section 3.10; preserve the CLI
+   subprocess boundary and avoid adding UI libraries or a custom agent skill.
+
+### Phase 4 — Settings and reproducibility
+
+1. Add GUI device selection and selected advanced settings.
+2. Expand supported language choices.
+3. Make PyTorch build selection/switching reliable.
+4. Define the tested dependency environment and constraints.
+5. Add model-revision metadata with an explicit schema compatibility decision.
+6. Synchronize scripts, README, and output examples.
+
+### Phase 5 — Final polish and regression checks
+
+1. Check themes, spacing, keyboard access, scaling, and long paths.
+2. Complete GUI and installer coverage for the new behavior.
+3. Add the optional model regression check.
+4. Run the full fast test suite and the opt-in reference transcription check before
+   considering the improvement cycle complete.
+
+## Overall Success Criteria
+
+- Valid supported recordings are accepted without unnecessary metadata-related
+  rejection.
+- Save failures are clearly reported and do not truncate old results during
+  temporary output preparation.
+- Invalid process messages cannot crash GUI event handlers.
+- Users can identify the current stage and next action without reading logs.
+- Readable transcription is the primary completion action.
+- Explicit device/build choices behave predictably.
+- Existing transcription text remains consistent with the reference example.
+- The application remains a focused, local, single-file transcription tool.
