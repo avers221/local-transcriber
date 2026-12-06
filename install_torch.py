@@ -12,7 +12,7 @@ EXPECTED_CUDA = "12.6"
 def _inspect_torch():
     code = (
         "import json, torch; "
-        "print(json.dumps({'cuda_version': torch.version.cuda, "
+        "print(json.dumps({'installed': True, 'cuda_version': torch.version.cuda, "
         "'cuda_available': torch.cuda.is_available()}))"
     )
     try:
@@ -20,7 +20,7 @@ def _inspect_torch():
                                 capture_output=True, text=True)
         return json.loads(result.stdout.strip())
     except (subprocess.CalledProcessError, FileNotFoundError, json.JSONDecodeError):
-        return None
+        return {"installed": False}
 
 
 def _pip_command(mode, platform):
@@ -38,13 +38,16 @@ def ensure_torch(mode, platform):
     state = _inspect_torch()
     if state is None:
         raise RuntimeError("Не удалось проверить установленный PyTorch перед выбором сборки")
-    desired_matches = bool(state) and (
+    if not state.get("installed", True):
+        desired_matches = False
+    else:
+        desired_matches = (
         state["cuda_version"] is None if mode == "cpu"
         else state["cuda_version"] == EXPECTED_CUDA
-    )
+        )
     if not desired_matches:
         command = _pip_command(mode, platform)
-        if state is not None:
+        if state.get("installed", True):
             command.append("--force-reinstall")
         command.extend(["torch", "torchaudio"])
         subprocess.run(command, check=True)

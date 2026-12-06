@@ -6,6 +6,16 @@ import install_torch
 
 
 class TorchInstallTests(unittest.TestCase):
+    def test_fresh_environment_installs_torch_without_force_reinstall(self):
+        with patch.object(install_torch, "_inspect_torch", side_effect=[
+                {"installed": False},
+                {"installed": True, "cuda_version": None,
+                 "cuda_available": False},
+        ]), patch.object(install_torch.subprocess, "run") as run:
+            install_torch.ensure_torch("cpu", "linux")
+        self.assertNotIn("--force-reinstall", run.call_args.args[0])
+        self.assertEqual(run.call_args.args[0][-2:], ["torch", "torchaudio"])
+
     def test_matching_cpu_install_is_reused(self):
         with patch.object(install_torch, "_inspect_torch", side_effect=[{
                 "cuda_version": None, "cuda_available": False},
