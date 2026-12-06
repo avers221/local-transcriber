@@ -334,7 +334,9 @@ class MainWindow(QWidget):
             return False
         self.file_edit.setText(str(path))
         self.selected_file_label.setText(f"♫  {path.name}\n{path.parent}")
-        self.drop_area.hide()
+        self.drop_area.show()
+        self.drop_area.title.setText("Перетащите другой аудио- или видеофайл сюда")
+        self.drop_area.setMinimumHeight(64)
         self.browse_btn.hide()
         self.choose_another_btn.show()
         self.status.setText("Файл выбран. Проверьте язык и нажмите «Распознать».")
@@ -343,6 +345,8 @@ class MainWindow(QWidget):
     def _on_path_edited(self, value):
         if not value.strip():
             self.selected_file_label.clear()
+            self.drop_area.title.setText("Перетащите аудио- или видеофайл сюда")
+            self.drop_area.setMinimumHeight(130)
             self.drop_area.show()
             self.browse_btn.show()
             self.choose_another_btn.hide()
@@ -638,6 +642,7 @@ class MainWindow(QWidget):
 
     def _set_running(self, running: bool) -> None:
         for widget in (self.file_edit, self.browse_btn, self.choose_another_btn,
+                       self.drop_area,
                        self.language_combo,
                        self.device_combo, self.advanced_toggle, self.start_btn,
                        self.words_checkbox, self.group_sec_spin,

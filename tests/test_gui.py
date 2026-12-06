@@ -156,10 +156,34 @@ class GuiTests(unittest.TestCase):
             self.assertTrue(window.set_selected_file(str(audio)))
             self.assertIn(audio.name, window.selected_file_label.text())
             self.assertEqual(window.file_edit.text(), str(audio))
-            self.assertTrue(window.drop_area.isHidden())
+            self.assertFalse(window.drop_area.isHidden())
+            self.assertIn("другой", window.drop_area.title.text())
             self.assertFalse(window.choose_another_btn.isHidden())
             self.assertFalse(window.set_selected_file(str(transcript)))
             self.assertIn("аудио- или видеофайл", window.status.text())
+            window.close()
+
+    def test_drop_replaces_selected_file_after_returning_to_ready_page(self):
+        from PyQt6.QtCore import QMimeData, QPointF, QUrl
+        from PyQt6.QtGui import QDropEvent
+
+        with tempfile.TemporaryDirectory() as directory:
+            first = Path(directory) / "first.wav"
+            second = Path(directory) / "second.wav"
+            first.touch()
+            second.touch()
+            window = MainWindow()
+            self.assertTrue(window.set_selected_file(str(first)))
+            window._prepare_another_run()
+            mime = QMimeData()
+            mime.setUrls([QUrl.fromLocalFile(str(second))])
+            drop = QDropEvent(
+                QPointF(window.drop_area.rect().center()), Qt.DropAction.CopyAction,
+                mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+            window.drop_area.dropEvent(drop)
+            self.assertTrue(drop.isAccepted())
+            self.assertEqual(Path(window.file_edit.text()), second)
+            self.assertIn(second.name, window.selected_file_label.text())
             window.close()
 
     def test_result_state_prioritizes_readable_text_and_supports_new_run(self):
