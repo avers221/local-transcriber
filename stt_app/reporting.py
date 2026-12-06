@@ -54,13 +54,10 @@ class InferenceEta:
     def __init__(self, warmup_intervals: int = 1, window: int = 8):
         self.warmup_intervals = warmup_intervals
         self.window = window
-        self.samples: list[tuple[int, float]] = []
+        self.samples: list[tuple[float, float]] = []
         self.last_processed = 0
         self.last_processed_audio_sec = 0.0
         self.last_update = None
-        self.total = None
-        self.total_audio_sec = None
-        self.started_at = None
 
     def update(self, event: dict, now: float) -> dict | None:
         total = int(event["total_segments"])
@@ -68,8 +65,6 @@ class InferenceEta:
         total_audio = float(event.get("total_audio_sec", total))
         processed_audio = min(total_audio, float(
             event.get("processed_audio_sec", processed)))
-        self.total = total
-        self.total_audio_sec = total_audio
         elapsed_total = float(event.get("inference_elapsed_sec", 0))
         if processed <= self.last_processed:
             return None
@@ -82,17 +77,21 @@ class InferenceEta:
         self.last_processed = processed
         self.last_processed_audio_sec = processed_audio
         self.last_update = now
-        if self.started_at is None:
-            self.started_at = now - elapsed_total
-
         remaining = max(0, total - processed)
         remaining_audio = max(0.0, total_audio - processed_audio)
+        state = {
+            "processed": processed,
+            "total": total,
+            "processed_audio_sec": processed_audio,
+            "total_audio_sec": total_audio,
+            "remaining_audio_sec": remaining_audio,
+            "eta_sec": None,
+            "ready": False,
+            "remaining": remaining,
+        }
         if processed >= total:
-            return {"processed": processed, "total": total,
-                    "processed_audio_sec": processed_audio,
-                    "total_audio_sec": total_audio,
-                    "eta_sec": 0, "ready": True, "remaining": 0,
-                    "remaining_audio_sec": 0.0}
+            state.update(eta_sec=0, ready=True, remaining_audio_sec=0.0)
+            return state
         # Don't extrapolate from only the first large/slow batch.
         if self.samples:
             seconds_per_audio_second = (sum(seconds for _, seconds in self.samples) /
@@ -100,26 +99,14 @@ class InferenceEta:
         elif elapsed_total > 0 and processed_audio > 0:
             seconds_per_audio_second = elapsed_total / processed_audio
         else:
-            return {"processed": processed, "total": total, "eta_sec": None,
-                    "ready": False, "remaining": remaining,
-                    "processed_audio_sec": processed_audio,
-                    "total_audio_sec": total_audio,
-                    "remaining_audio_sec": remaining_audio}
+            return state
         if len(self.samples) < self.warmup_intervals and not elapsed_total:
-            return {"processed": processed, "total": total, "eta_sec": None,
-                    "ready": False, "remaining": remaining}
+            return state
         eta = seconds_per_audio_second * remaining_audio
         if not math.isfinite(eta):
-            return {"processed": processed, "total": total, "eta_sec": None,
-                    "ready": False, "remaining": remaining,
-                    "processed_audio_sec": processed_audio,
-                    "total_audio_sec": total_audio,
-                    "remaining_audio_sec": remaining_audio}
-        return {"processed": processed, "total": total, "eta_sec": eta,
-                "ready": True, "remaining": remaining,
-                "processed_audio_sec": processed_audio,
-                "total_audio_sec": total_audio,
-                "remaining_audio_sec": remaining_audio}
+            return state
+        state.update(eta_sec=eta, ready=True)
+        return state
 
 
 class Reporter:

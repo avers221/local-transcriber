@@ -1,11 +1,57 @@
 """Own the child transcription process and decode its output protocol."""
 
 import json
+import math
 import sys
 
 from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, pyqtSignal
 
 from .reporting import LineBuffer
+
+_KNOWN_EVENTS = {
+    "stage", "source", "device", "download_progress", "log", "warning",
+    "error", "inference_total", "inference_progress", "completed",
+}
+
+
+def _valid_event(event: dict) -> bool:
+    """Validate known v1 event payloads; unknown names remain forward-compatible."""
+    kind = event.get("event")
+    required = {
+        "stage": {"stage": str, "message": str},
+        "source": {"duration_sec": (int, float), "message": str},
+        "device": {"device": str, "message": str},
+        "download_progress": {
+            "file": str, "downloaded_bytes": int,
+            "total_bytes": (int, type(None)), "bytes_per_sec": (int, float),
+            "message": str,
+        },
+        "log": {"message": str},
+        "warning": {"message": str},
+        "error": {"message": str},
+        "inference_total": {
+            "total_segments": int, "total_audio_sec": (int, float),
+            "message": str,
+        },
+        "inference_progress": {
+            "processed_segments": int, "total_segments": int,
+            "processed_audio_sec": (int, float),
+            "total_audio_sec": (int, float), "message": str,
+        },
+        "completed": {
+            "json_path": str, "md_path": str, "elapsed_sec": (int, float),
+            "message": str,
+        },
+    }
+    if kind not in required:
+        return False
+    for name, expected in required[kind].items():
+        value = event.get(name)
+        if not isinstance(value, expected) or isinstance(value, bool):
+            return False
+        if isinstance(value, float) and not math.isfinite(value):
+            return False
+    return True
 
 
 class TranscriptionRunner(QObject):
@@ -72,6 +118,11 @@ class TranscriptionRunner(QObject):
                 event = json.loads(line)
                 if not isinstance(event, dict) or event.get("v") != 1:
                     raise ValueError("Unsupported event")
+                kind = event.get("event")
+                if kind in _KNOWN_EVENTS and not _valid_event(event):
+                    raise ValueError("Invalid event payload")
+                if kind not in _KNOWN_EVENTS:
+                    continue
                 self.event_received.emit(event)
             except (ValueError, TypeError, KeyError):
                 self.invalid_event.emit(line)

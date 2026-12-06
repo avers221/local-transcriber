@@ -77,7 +77,7 @@ class GuiTests(unittest.TestCase):
 
     def test_eta_smooths_one_slow_batch_outlier(self):
         eta = InferenceEta(warmup_intervals=2, window=5)
-        events = [(10, 1), (20, 2), (30, 20), (40, 3), (50, 4), (60, 5)]
+        events = [(10, 1), (20, 2), (30, 20), (40, 21), (50, 22), (60, 23)]
         state = None
         for processed, now in events:
             state = eta.update({"total_segments": 100,
@@ -117,7 +117,8 @@ class GuiTests(unittest.TestCase):
         events = [
             {"v": 1, "event": "device", "device": "cuda", "message": "Устройство: cuda"},
             {"v": 1, "event": "completed", "message": "Готово",
-             "json_path": "/tmp/имя и файл.json", "md_path": "/tmp/имя и файл.md"},
+             "json_path": "/tmp/имя и файл.json", "md_path": "/tmp/имя и файл.md",
+             "elapsed_sec": 1.0},
         ]
         data = "\n".join(json.dumps(e, ensure_ascii=False) for e in events).encode()
         for byte in data:
@@ -129,6 +130,40 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(window.json_path.name, "имя и файл.json")
         self.assertIn("Ошибка модели", window.output_lines)
         window.close()
+
+    def test_invalid_known_events_do_not_reach_gui_handler(self):
+        runner = TranscriptionRunner()
+        received = []
+        invalid = []
+        runner.event_received.connect(received.append)
+        runner.invalid_event.connect(invalid.append)
+        runner.consume_stdout(
+            b'{"v":1,"event":"completed","message":"done"}\n'
+            b'{"v":1,"event":"stage","message":"stage"}\n'
+            b'{"v":1,"event":"download_progress","file":4,\n}'
+        )
+        self.assertEqual(received, [])
+        self.assertEqual(len(invalid), 3)
+
+    def test_unknown_v1_event_is_ignored_for_forward_compatibility(self):
+        runner = TranscriptionRunner()
+        received = []
+        invalid = []
+        runner.event_received.connect(received.append)
+        runner.invalid_event.connect(invalid.append)
+        runner.consume_stdout(b'{"v":1,"event":"future_event"}\n')
+        self.assertEqual(received, [])
+        self.assertEqual(invalid, [])
+
+    def test_wrong_event_field_types_are_rejected(self):
+        runner = TranscriptionRunner()
+        invalid = []
+        runner.invalid_event.connect(invalid.append)
+        runner.consume_stdout(
+            b'{"v":1,"event":"inference_progress","message":"x",'
+            b'"processed_segments":"2","total_segments":3,\n'
+        )
+        self.assertEqual(len(invalid), 1)
 
     def test_warning_explanation_is_not_repeated(self):
         window = MainWindow()
@@ -182,7 +217,8 @@ import json, time
 print(json.dumps({"v": 1, "event": "log", "message": "streaming"}), flush=True)
 time.sleep(0.5)
 print(json.dumps({"v": 1, "event": "completed", "message": "done",
-                  "json_path": "result.json", "md_path": "result.md"}), flush=True)
+                  "json_path": "result.json", "md_path": "result.md",
+                  "elapsed_sec": 0.5}), flush=True)
 ''')
             output = QSignalSpy(window.runner.process.readyReadStandardOutput)
             finished = QSignalSpy(window.runner.process.finished)

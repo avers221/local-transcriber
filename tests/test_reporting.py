@@ -3,7 +3,7 @@ import io
 import json
 
 from stt_app.reporting import (LineBuffer, Reporter, explain_download_warning,
-                               format_duration)
+                               InferenceEta, format_duration)
 
 
 class ReportingTests(unittest.TestCase):
@@ -36,3 +36,24 @@ class ReportingTests(unittest.TestCase):
             lines.extend(stream.feed(bytes([byte])))
         lines.extend(stream.feed(b"", final=True))
         self.assertEqual(lines, ["Устройство: cpu", "Конец"])
+
+    def test_eta_all_states_return_a_consistent_result_shape(self):
+        expected = {"processed", "total", "processed_audio_sec",
+                    "total_audio_sec", "remaining_audio_sec", "eta_sec",
+                    "ready", "remaining"}
+        cases = [
+            (InferenceEta(), {"total_segments": 10, "processed_segments": 1,
+                              "total_audio_sec": 100, "processed_audio_sec": 10}, 1),
+            (InferenceEta(), {"total_segments": 10, "processed_segments": 10,
+                              "total_audio_sec": 100, "processed_audio_sec": 100}, 3),
+        ]
+        for eta, event, now in cases:
+            with self.subTest(processed=event["processed_segments"]):
+                self.assertEqual(set(eta.update(event, now)), expected)
+
+        warming = InferenceEta(warmup_intervals=2)
+        warming.update({"total_segments": 10, "processed_segments": 1,
+                        "total_audio_sec": 100, "processed_audio_sec": 10}, 1)
+        state = warming.update({"total_segments": 10, "processed_segments": 2,
+                                "total_audio_sec": 100, "processed_audio_sec": 20}, 2)
+        self.assertEqual(set(state), expected)
