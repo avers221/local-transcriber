@@ -78,15 +78,16 @@ error; duration is not silently taken from a longer video track.
 The current implementation truncates final files before writing. An interrupted
 write or disk error can damage an earlier result or leave mismatched outputs.
 
-- [ ] Build both output representations before replacing existing results.
-- [ ] Write temporary files in the destination directory.
-- [ ] Replace final files using `os.replace()` after successful temporary writes.
-- [ ] Handle temporary-file cleanup on failure.
-- [ ] Emit `completed` only after both outputs have been saved successfully.
-- [ ] Define and document the existing-result overwrite policy for CLI and GUI.
+- [x] Build both output representations before replacing existing results.
+- [x] Write temporary files in the destination directory.
+- [x] Replace final files using `os.replace()` after successful temporary writes.
+- [x] Handle temporary-file cleanup on failure.
+- [x] Emit `completed` only after both outputs have been saved successfully.
+- [x] Define and document the existing-result overwrite policy for CLI and GUI.
 
-**Decision required:** silently replace existing results or warn/require explicit
-confirmation. Keep CLI automation and GUI expectations in mind.
+**Decision:** silently replace existing results, preserving existing CLI behavior.
+The GUI will use the same policy and should communicate output errors without
+asking for overwrite confirmation.
 
 **Limitation:** replacing each file atomically is not a transaction across two
 files. Do not claim that this eliminates every mixed-generation result case.
@@ -123,14 +124,14 @@ events do not crash GUI handlers; valid existing events remain compatible.
 
 **Locations:** `stt.py`; proposed `stt_app/export.py`.
 
-- [ ] Move JSON and Markdown generation into a cohesive export module.
-- [ ] Move output path and filename rules with the export responsibilities.
-- [ ] Keep `sanitize_name()` behavior, including Windows reserved names,
+- [x] Move JSON and Markdown generation into a cohesive export module.
+- [x] Move output path and filename rules with the export responsibilities.
+- [x] Keep `sanitize_name()` behavior, including Windows reserved names,
       trailing characters, stable shortening, and length safeguards.
-- [ ] Place safe output writing alongside export code.
-- [ ] Extract conversion of model segment objects into plain dictionaries into
+- [x] Place safe output writing alongside export code.
+- [x] Extract conversion of model segment objects into plain dictionaries into
       a separately testable function.
-- [ ] Leave argument parsing and workflow orchestration in `stt.py`.
+- [x] Leave argument parsing and workflow orchestration in `stt.py`.
 - [ ] Update tests to import helpers from their owning modules rather than
       relying on incidental re-exports.
 
@@ -594,22 +595,20 @@ proves inconvenient. It is not part of the initial UX redesign.
 
 ## 7. Decisions to Resolve Before Implementation
 
-1. How should missing audio-stream duration be handled, and what cost is acceptable
-   for the fallback?
-2. What should happen when output files already exist in CLI and GUI workflows?
-3. How should unknown protocol event kinds be handled while validating known ones?
-4. Which advanced settings are genuinely useful to the GUI audience?
-5. What tested Python/PyTorch combinations and constraints should be supported?
-6. How should model-revision metadata be introduced under the output-schema policy?
+1. How should unknown protocol event kinds be handled while validating known ones?
+2. Which advanced settings are genuinely useful to the GUI audience?
+3. What tested Python/PyTorch combinations and constraints should be supported?
+4. How should model-revision metadata be introduced under the output-schema policy?
 
 ## 8. Suggested Delivery Order
 
 ### Phase 1 — Reliable input and output
 
 1. [x] Fix missing-duration handling for MKV/WebM.
-2. Define overwrite behavior and implement safer output writing.
-3. Add end-to-end orchestration tests with mocked inference and export tests.
-4. Validate options before expensive work.
+2. [x] Define overwrite behavior and implement safer output writing.
+3. [x] Add end-to-end orchestration tests with mocked inference and export tests.
+4. [x] Validate `--group-sec` before expensive work and validate installer
+   arguments before environment changes.
 
 ### Phase 2 — Simpler internal contracts
 

@@ -13,27 +13,15 @@ import subprocess
 import sys
 import time
 import traceback
-import zlib
 from contextlib import redirect_stdout
-from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
 
 from stt_app.reporting import Reporter, format_duration
 from stt_app.model_download import MODEL_ID, MODEL_REVISION, prepare_model
 from stt_app.gigaam_progress import transcribe_with_progress
-
-SCHEMA_VERSION = "1.0"
-
-
-# helpers
-
-def fmt_ts(seconds: float) -> str:
-    """Seconds -> "HH:MM:SS" string."""
-    seconds = max(0, int(seconds))
-    h, rem = divmod(seconds, 3600)
-    m, s = divmod(rem, 60)
-    return f"{h:02d}:{m:02d}:{s:02d}"
+from stt_app.export import (build_json, build_markdown, fmt_ts, output_paths_for,
+                            sanitize_name, save_outputs, segments_to_dicts)
 
 
 def probe_duration(path: Path) -> float:
@@ -114,101 +102,6 @@ def _probe_audio_packet_duration(path: Path) -> float:
     return last_end - first_timestamp
 
 
-def output_dir_for(src: Path) -> Path:
-    """Result directory: sibling of the source file, named as the full
-    source file name plus a '.stt' suffix: lecture.mp4.stt/...
-    The suffix exists because a directory cannot share the exact name of
-    the source file 'lecture.mp4' — that would be one and the same path."""
-    return src.parent / f"{sanitize_name(src.name)}.stt"
-
-
-def output_paths_for(src: Path) -> tuple:
-    """JSON and Markdown paths inside the result directory.
-    File names keep the source's extension: lecture.mp4.json, lecture.mp4.md"""
-    out_dir = output_dir_for(src)
-    base = sanitize_name(src.name)
-    return out_dir / f"{base}.json", out_dir / f"{base}.md"
-
-
-# Windows reserved device names (cannot be used as file/directory names)
-_WIN_RESERVED = {
-    "CON", "PRN", "AUX", "NUL",
-    *(f"COM{i}" for i in range(1, 10)),
-    *(f"LPT{i}" for i in range(1, 10)),
-}
-
-
-def sanitize_name(name: str) -> str:
-    """The source file name is already valid on the filesystem it came from,
-    so it is normally returned as-is. Only edge cases are handled:
-    Windows reserved names (CON, NUL, COM1... — problematic even with an
-    extension), a trailing dot or space, and excessive length."""
-    stem = name.rstrip(". ")
-    if not stem:
-        return "_unnamed_"
-    base = stem.split(".")[0].upper()
-    if base in _WIN_RESERVED:
-        stem = f"_{stem}"
-    data = stem.encode("utf-8")
-    if len(data) > 180:  # headroom below the 255-byte path limit
-        # hash() is salted per process, so it cannot end up in a file name.
-        digest = f"{zlib.crc32(data):08x}"
-        stem = data[:170].decode("utf-8", "ignore") + f"~{digest}"
-    return stem
-
-
-# json / markdown export
-
-def build_json(source: Path, duration: float, model_id: str, language: str,
-               device: str, segments: list) -> dict:
-    return {
-        "schema_version": SCHEMA_VERSION,
-        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "source": {
-            "name": source.name,
-            "duration_sec": round(duration, 3),
-        },
-        "processing": {
-            "model": model_id,
-            "language": language,
-            "device": device,
-            "segmentation": "vad (built into the model's transcribe_longform)",
-        },
-        "segments": segments,
-    }
-
-
-def build_markdown(source: Path, duration: float, model_id: str,
-                   segments: list, group_sec: int) -> str:
-    """Human-readable Markdown: paragraphs of roughly group_sec seconds,
-    each starting with a timestamp label."""
-    lines = [
-        f"# Транскрипция: {source.name}",
-        "",
-        f"- Длительность: {fmt_ts(duration)}",
-        f"- Модель: {model_id}",
-        "",
-        "---",
-        "",
-    ]
-    para: list = []
-    para_start = None
-    for seg in segments:
-        if not seg["text"].strip():
-            continue
-        if para_start is None:
-            para_start = seg["start"]
-        para.append(seg["text"].strip())
-        if seg["end"] - para_start >= group_sec:
-            lines.append(f"**[{fmt_ts(para_start)}]** {' '.join(para)}")
-            lines.append("")
-            para, para_start = [], None
-    if para:
-        lines.append(f"**[{fmt_ts(para_start)}]** {' '.join(para)}")
-        lines.append("")
-    return "\n".join(lines)
-
-
 # recognition
 
 def load_model(factory, report: Reporter, **kwargs):
@@ -281,6 +174,8 @@ def main() -> None:
     ap.add_argument("--events", action="store_true",
                     help="события JSON Lines в stdout; диагностика в stderr")
     args = ap.parse_args()
+    if args.group_sec <= 0:
+        ap.error("--group-sec должен быть положительным целым числом")
     report = Reporter(args.events)
     # Third-party prints must never corrupt the machine-readable stream.
     try:
@@ -312,23 +207,8 @@ def run(args, report: Reporter) -> None:
                                   fp16=True, words=args.words, duration=duration,
                                   report=report)
 
-    segments = []
-    for i, seg in enumerate(e2e):
-        item = {
-            "start": round(float(seg.start), 3),
-            "end": round(float(seg.end), 3),
-            "text": seg.text,
-        }
-        if args.words and seg.words:
-            item["words"] = [
-                {"start": round(float(w.start), 3),
-                 "end": round(float(w.end), 3),
-                 "text": w.text}
-                for w in seg.words
-            ]
-        if not args.no_raw and i < len(raw):
-            item["raw_text"] = raw[i].text
-        segments.append(item)
+    segments = segments_to_dicts(e2e, raw, include_words=args.words,
+                                 include_raw=not args.no_raw)
 
     if not segments:
         report.emit("warning", "Предупреждение: речь в записи не найдена (или весь файл — тишина).")
@@ -336,15 +216,12 @@ def run(args, report: Reporter) -> None:
     report.emit("stage", "Сохранение результатов…", stage="saving")
 
     json_path, md_path = output_paths_for(src)
-    out_dir = json_path.parent
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    with open(json_path, "w", encoding="utf-8") as f:
-        json.dump(build_json(src, duration, MODEL_ID, args.language,
-                             device, segments), f, ensure_ascii=False, indent=2)
-    with open(md_path, "w", encoding="utf-8") as f:
-        f.write(build_markdown(src, duration, MODEL_ID, segments,
-                               args.group_sec))
+    json_content = json.dumps(
+        build_json(src, duration, MODEL_ID, args.language, device, segments),
+        ensure_ascii=False, indent=2)
+    markdown_content = build_markdown(src, duration, MODEL_ID, segments,
+                                     args.group_sec)
+    save_outputs(json_path, md_path, json_content, markdown_content)
 
     elapsed = time.monotonic() - started_at
     report.emit("log", f"Общее время выполнения: {format_duration(elapsed)}")

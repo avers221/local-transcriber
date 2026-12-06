@@ -17,6 +17,16 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 set "MODE=auto"
 
+rem ---- reject unsupported arguments before touching the environment -----------
+if "%~1"=="" goto :args_ok
+if /i "%~1"=="--cpu" set "MODE=cpu"
+if /i "%~1"=="--cuda" set "MODE=cuda"
+if not "%MODE%"=="auto" goto :args_ok
+echo   Неизвестный аргумент: %~1  (доступны --cpu и --cuda)
+pause
+exit /b 1
+:args_ok
+
 rem ---- check FFmpeg before changing the environment -------------------------
 where ffmpeg >nul 2>nul
 if errorlevel 1 goto :no_ffmpeg
@@ -52,14 +62,7 @@ echo   Обновляю pip…
 if errorlevel 1 echo   Не удалось обновить pip — продолжаю со старым.
 
 rem ---- choose the PyTorch build ---------------------------------------------
-if "%~1"=="" goto :mode_auto
-if /i "%~1"=="--cpu" set "MODE=cpu"
-if /i "%~1"=="--cuda" set "MODE=cuda"
 if not "%MODE%"=="auto" goto :mode_done
-echo   Неизвестный аргумент: %~1  (доступны --cpu и --cuda)
-pause
-exit /b 1
-:mode_auto
 where nvidia-smi >nul 2>nul
 if errorlevel 1 goto :pick_cpu
 nvidia-smi -L >nul 2>nul

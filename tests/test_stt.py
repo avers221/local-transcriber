@@ -80,6 +80,15 @@ class AudioProbeTests(unittest.TestCase):
         self.assertIn("не найден", result.stdout + result.stderr)
         self.assertNotIn("NameError", result.stderr)
 
+    def test_cli_rejects_non_positive_group_sec_before_work(self):
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve().parents[1] / "stt.py"),
+             "missing.wav", "--group-sec", "0"],
+            capture_output=True, text=True, timeout=15)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--group-sec должен быть положительным", result.stderr)
+        self.assertNotIn("не найден", result.stdout + result.stderr)
+
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
                          "Requires FFmpeg and ffprobe")
     def test_matroska_and_webm_duration_fallback_tracks_audio_not_video(self):

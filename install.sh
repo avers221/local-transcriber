@@ -25,6 +25,15 @@ die() {
     exit 1
 }
 
+# Reject unsupported options before probing tools or modifying the environment.
+MODE=auto
+case "${1:-}" in
+    "") ;;
+    --cpu) MODE=cpu ;;
+    --cuda) MODE=cuda ;;
+    *) die "неизвестный аргумент '$1' (доступны --cpu и --cuda)" ;;
+esac
+
 # ------------------------------------------------------------- ffmpeg -------
 
 OS="$(uname -s)"
@@ -79,14 +88,6 @@ VPY=.venv/bin/python
 # ---------------------------------------------------------- torch build -----
 
 echo "== Выбор сборки PyTorch"
-MODE=auto
-case "${1:-}" in
-    "") ;;
-    --cpu)  MODE=cpu ;;
-    --cuda) MODE=cuda ;;
-    *) die "неизвестный аргумент '$1' (доступны --cpu и --cuda)" ;;
-esac
-
 if [ "$MODE" = auto ]; then
     if [ "$OS" = Darwin ]; then
         MODE=cpu
