@@ -53,18 +53,19 @@ abstractions. Keep changes compatible with repository guidance in `AGENTS.md`.
 The current probe requires `duration` or `duration_ts` on the selected audio
 stream. Valid MKV and WebM inputs may lack both, despite being decodable.
 
-- [ ] Distinguish a missing audio stream from missing duration metadata.
-- [ ] Choose and implement a fallback for unavailable audio-stream duration.
-- [ ] Do not unconditionally substitute video/container duration: it can differ
+- [x] Distinguish a missing audio stream from missing duration metadata.
+- [x] Use audio packet timestamps as a fallback for unavailable audio-stream duration.
+- [x] Do not unconditionally substitute video/container duration: it can differ
       from the audio duration.
-- [ ] Revisit the test that currently requires rejection when only container
+- [x] Revisit the test that currently requires rejection when only container
       duration is available.
-- [ ] Add real FFmpeg-based format tests rather than relying only on mocked
+- [x] Add real FFmpeg-based Matroska/WebM tests rather than relying only on mocked
       probe responses.
 
-**Decision required:** use an additional audio-packet probing pass, or allow
-processing without an exact duration until audio decoding makes it available.
-Evaluate cost, accuracy, and compatibility with current output metadata.
+**Decision:** use an additional `ffprobe` audio-packet pass when stream duration
+is unavailable. This keeps the existing duration metadata contract and avoids
+using a potentially longer video/container duration. The fallback has a bounded
+120-second timeout.
 
 **Acceptance criteria:** valid MKV/WebM audio is not rejected solely because
 stream-duration metadata is absent; files without audio still receive a clear
@@ -605,7 +606,7 @@ proves inconvenient. It is not part of the initial UX redesign.
 
 ### Phase 1 — Reliable input and output
 
-1. Fix missing-duration handling for MKV/WebM.
+1. [x] Fix missing-duration handling for MKV/WebM.
 2. Define overwrite behavior and implement safer output writing.
 3. Add end-to-end orchestration tests with mocked inference and export tests.
 4. Validate options before expensive work.

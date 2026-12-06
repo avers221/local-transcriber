@@ -1,5 +1,6 @@
 import io
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -47,6 +48,28 @@ class AudioProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "не удалось прочитать аудио"):
             probe_duration(Path("lecture.mkv"))
 
+    @patch("stt.subprocess.run")
+    def test_audio_packet_timestamps_fallback_when_stream_duration_missing(self, run):
+        run.side_effect = [
+            types.SimpleNamespace(stdout=json.dumps({
+                "streams": [{"time_base": "1/1000"}],
+                "format": {"duration": "120.0"},
+            })),
+            types.SimpleNamespace(stdout="2.000,0.020\n2.020,0.020\n9.980,0.020\n"),
+        ]
+
+        self.assertEqual(probe_duration(Path("lecture.mkv")), 8.0)
+        self.assertIn("-show_packets", run.call_args.args[0])
+
+    @patch("stt.subprocess.run")
+    def test_packet_duration_fallback_rejects_empty_packet_list(self, run):
+        run.side_effect = [
+            types.SimpleNamespace(stdout=json.dumps({"streams": [{"time_base": "1/1000"}]})),
+            types.SimpleNamespace(stdout=""),
+        ]
+        with self.assertRaisesRegex(SystemExit, "не удалось прочитать аудио"):
+            probe_duration(Path("lecture.webm"))
+
     def test_cli_reports_missing_input_instead_of_crashing_on_timer(self):
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory) / "missing.wav"
@@ -56,6 +79,24 @@ class AudioProbeTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("не найден", result.stdout + result.stderr)
         self.assertNotIn("NameError", result.stderr)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
+                         "Requires FFmpeg and ffprobe")
+    def test_matroska_and_webm_duration_fallback_tracks_audio_not_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for container, extension in (("matroska", "mkv"), ("webm", "webm")):
+                with self.subTest(container=container):
+                    target = Path(directory) / f"sample.{extension}"
+                    codec = "libvpx" if container == "webm" else "mpeg4"
+                    subprocess.run([
+                        "ffmpeg", "-v", "error", "-y",
+                        "-f", "lavfi", "-i", "color=c=black:s=64x64:d=3:r=10",
+                        "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+                        "-map", "0:v:0", "-map", "1:a:0", "-t", "3",
+                        "-c:v", codec, "-c:a", "libopus" if container == "webm" else "libvorbis",
+                        str(target),
+                    ], check=True, capture_output=True, timeout=30)
+                    self.assertAlmostEqual(probe_duration(target), 1.0, delta=0.2)
 
 
 class ModelLoadingTests(unittest.TestCase):

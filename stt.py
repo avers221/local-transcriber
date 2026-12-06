@@ -37,7 +37,12 @@ def fmt_ts(seconds: float) -> str:
 
 
 def probe_duration(path: Path) -> float:
-    """Audio track duration in seconds, via ffprobe."""
+    """Audio track duration in seconds, via ffprobe.
+
+    Some containers (notably Matroska/WebM) omit per-stream duration. In that
+    case inspect packet timestamps from the selected audio stream rather than
+    using the container duration, which may describe a longer video stream.
+    """
     cmd = [
         "ffprobe", "-v", "error",
         "-select_streams", "a:0",
@@ -64,7 +69,7 @@ def probe_duration(path: Path) -> float:
             if duration_ts is not None and time_base:
                 duration = float(int(duration_ts) * Fraction(time_base))
         if duration is None or not math.isfinite(duration) or duration <= 0:
-            raise ValueError("Audio duration is unavailable")
+            duration = _probe_audio_packet_duration(path)
         if not math.isfinite(duration) or duration <= 0:
             raise ValueError("Invalid audio duration")
         return duration
@@ -74,6 +79,39 @@ def probe_duration(path: Path) -> float:
             "Проверьте, что файл существует, содержит аудиодорожку "
             "и что ffmpeg/ffprobe установлены."
         )
+
+
+def _probe_audio_packet_duration(path: Path) -> float:
+    """Derive audio duration from packet timestamps, without decoding media."""
+    cmd = [
+        "ffprobe", "-v", "error",
+        "-select_streams", "a:0",
+        "-show_packets",
+        "-show_entries", "packet=pts_time,duration_time",
+        "-of", "csv=p=0",
+        str(path),
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=True,
+                            timeout=120)
+    first_timestamp = None
+    last_end = None
+    for line in result.stdout.splitlines():
+        fields = line.split(",")
+        if len(fields) < 2:
+            continue
+        try:
+            timestamp, packet_duration = map(float, fields[:2])
+        except ValueError:
+            continue
+        if not math.isfinite(timestamp) or not math.isfinite(packet_duration):
+            continue
+        first_timestamp = (timestamp if first_timestamp is None
+                           else min(first_timestamp, timestamp))
+        packet_end = timestamp + max(0.0, packet_duration)
+        last_end = packet_end if last_end is None else max(last_end, packet_end)
+    if first_timestamp is None or last_end is None or last_end <= first_timestamp:
+        raise ValueError("Audio packet duration is unavailable")
+    return last_end - first_timestamp
 
 
 def output_dir_for(src: Path) -> Path:
