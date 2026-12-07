@@ -34,7 +34,8 @@ class ErrorCatalogTests(unittest.TestCase):
 
     def test_input_error_message_is_formatted_from_catalog_context(self):
         error = AppError(INPUT_NOT_FOUND, path="lecture.wav")
-        self.assertEqual(str(error), "Файл «lecture.wav» не найден.")
+        self.assertEqual(str(error), ERROR_MESSAGES[INPUT_NOT_FOUND].format(
+            path="lecture.wav"))
 
     def test_download_error_message_is_formatted_from_catalog_context(self):
         error = AppError(MODEL_DOWNLOAD_FAILED, filename="model.safetensors")

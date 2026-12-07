@@ -7,6 +7,8 @@ isolated here and covered by tests when the pinned model revision changes.
 import importlib
 import time
 
+from .messages import PROGRESS_MESSAGES
+
 
 def transcribe_with_progress(model, path, language, words, report):
     """Run ``transcribe_longform`` and report completed inference batches."""
@@ -17,8 +19,7 @@ def transcribe_with_progress(model, path, language, words, report):
         original_decode = target._decode
     except AttributeError as exc:
         raise RuntimeError(
-            "Установленная версия GigaAM несовместима с адаптером прогресса. "
-            "Проверьте закреплённую ревизию модели и зависимости."
+            PROGRESS_MESSAGES["gigaam_incompatible"]
         ) from exc
 
     progress = {"total_segments": None, "total_audio_sec": None,
@@ -32,7 +33,7 @@ def transcribe_with_progress(model, path, language, words, report):
         progress["total_audio_sec"] = total_audio_sec
         progress["inference_started_at"] = time.monotonic()
         report.emit("inference_total",
-                    f"VAD завершён: найдено речевых фрагментов — {len(segments)}.",
+                    PROGRESS_MESSAGES["vad_complete"].format(count=len(segments)),
                     total_segments=len(segments), total_audio_sec=total_audio_sec)
         return segments, boundaries
 
@@ -48,7 +49,7 @@ def transcribe_with_progress(model, path, language, words, report):
         progress["processed_audio_sec"] += batch_audio_sec
         progress["batches"] += 1
         report.emit(
-            "inference_progress", "Обработан пакет речевых фрагментов.",
+            "inference_progress", PROGRESS_MESSAGES["batch_complete"],
             processed_segments=progress["processed_segments"],
             total_segments=progress["total_segments"],
             processed_audio_sec=progress["processed_audio_sec"],

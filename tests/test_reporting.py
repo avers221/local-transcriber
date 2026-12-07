@@ -5,38 +5,50 @@ import math
 
 from stt_app.reporting import (LineBuffer, Reporter, explain_download_warning,
                                InferenceEta, format_duration)
+from stt_app.messages import REPORTING_MESSAGES
 
 
 class ReportingTests(unittest.TestCase):
     def test_known_nonfatal_warnings(self):
-        self.assertIn("не ошибка", explain_download_warning(
-            "huggingface_hub cache-system uses symlinks by default"))
-        self.assertIn("HTTP", explain_download_warning(
-            "Xet Storage is enabled for this repo, but hf_xet is not installed"))
+        self.assertEqual(REPORTING_MESSAGES["symlink_warning"],
+                         explain_download_warning(
+                             "huggingface_hub cache-system uses symlinks by default"))
+        self.assertEqual(REPORTING_MESSAGES["xet_warning"],
+                         explain_download_warning(
+                             "Xet Storage is enabled for this repo, but hf_xet is not installed"))
         self.assertIsNone(explain_download_warning("CUDA out of memory"))
 
     def test_durations(self):
-        for seconds, expected in [(-1, "0 с"), (0, "0 с"), (59, "59 с"),
-                                  (60, "1 мин 0 с"), (125, "2 мин 5 с"),
-                                  (3661, "1 ч 1 мин 1 с")]:
+        cases = [
+            (-1, REPORTING_MESSAGES["duration_seconds"].format(seconds=0)),
+            (0, REPORTING_MESSAGES["duration_seconds"].format(seconds=0)),
+            (59, REPORTING_MESSAGES["duration_seconds"].format(seconds=59)),
+            (60, REPORTING_MESSAGES["duration_minutes"].format(minutes=1, seconds=0)),
+            (125, REPORTING_MESSAGES["duration_minutes"].format(minutes=2, seconds=5)),
+            (3661, REPORTING_MESSAGES["duration_hours"].format(
+                hours=1, minutes=1, seconds=1)),
+        ]
+        for seconds, expected in cases:
             with self.subTest(seconds=seconds):
                 self.assertEqual(format_duration(seconds), expected)
 
     def test_event_protocol(self):
         stream = io.StringIO()
-        Reporter(True, stream).emit("completed", "Готово", json_path="имя и файл.json")
+        message = "synthetic completion message"
+        Reporter(True, stream).emit("completed", message,
+                                    json_path="sample.json")
         event = json.loads(stream.getvalue())
         self.assertEqual(event["v"], 1)
-        self.assertEqual(event["json_path"], "имя и файл.json")
+        self.assertEqual(event["json_path"], "sample.json")
 
     def test_fragmented_utf8_and_lines(self):
         stream = LineBuffer()
-        data = "Устройство: cpu\r\nКонец".encode()
+        data = "synthetic device: cpu\r\nend".encode()
         lines = []
         for byte in data:
             lines.extend(stream.feed(bytes([byte])))
         lines.extend(stream.feed(b"", final=True))
-        self.assertEqual(lines, ["Устройство: cpu", "Конец"])
+        self.assertEqual(lines, ["synthetic device: cpu", "end"])
 
     def test_eta_all_states_return_a_consistent_result_shape(self):
         expected = {"processed", "total", "processed_audio_sec",

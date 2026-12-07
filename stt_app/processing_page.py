@@ -6,6 +6,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .reporting import format_duration
+from .messages import PROCESSING_MESSAGES
 
 
 class ProcessingPage(QWidget):
@@ -21,7 +22,7 @@ class ProcessingPage(QWidget):
         self.processing_file_label = QLabel()
         self.processing_file_label.setWordWrap(True)
         self.processing_file_label.setStyleSheet("font-weight: 600;")
-        self.stage_title = QLabel("Подготовка")
+        self.stage_title = QLabel(PROCESSING_MESSAGES["initial_stage"])
         self.stage_title.setStyleSheet("font-size: 18px; font-weight: 600;")
         self.stage_description = QLabel()
         self.stage_description.setObjectName("stageDescription")
@@ -30,8 +31,9 @@ class ProcessingPage(QWidget):
         self.progress.setObjectName("mainProgress")
         self.progress.setRange(0, 0)
         self.progress.setTextVisible(True)
-        self.elapsed_label = QLabel("Прошло: 0 с")
-        self.cancel_btn = QPushButton("Отменить")
+        self.elapsed_label = QLabel(PROCESSING_MESSAGES["elapsed"].format(
+            duration=format_duration(0)))
+        self.cancel_btn = QPushButton(PROCESSING_MESSAGES["cancel"])
         self.cancel_btn.clicked.connect(self.cancel_requested.emit)
         cancel_row = QHBoxLayout()
         cancel_row.addWidget(self.elapsed_label)
@@ -55,20 +57,20 @@ class ProcessingPage(QWidget):
 
     def show_download(self, description: str, downloaded_bytes: int,
                       total_bytes: int | None) -> None:
-        self.stage_title.setText("Скачивание модели")
+        self.stage_title.setText(PROCESSING_MESSAGES["download_title"])
         self.stage_description.setText(description)
         if total_bytes:
             self.progress.setRange(0, 100)
-            self.progress.setFormat("Скачивание текущего файла: %p%")
+            self.progress.setFormat(PROCESSING_MESSAGES["download_progress_format"])
             self.progress.setValue(min(100, int(100 * downloaded_bytes / total_bytes)))
         else:
             self.progress.setRange(0, 0)
 
     def show_inference_total(self, description: str) -> None:
         self.progress.setRange(0, 100)
-        self.progress.setFormat("Распознавание: %p%")
+        self.progress.setFormat(PROCESSING_MESSAGES["inference_progress_format"])
         self.progress.setValue(0)
-        self.stage_title.setText("Распознавание речи")
+        self.stage_title.setText(PROCESSING_MESSAGES["recognition_title"])
         self.stage_description.setText(description)
 
     def show_inference(self, state: dict) -> str:
@@ -76,27 +78,29 @@ class ProcessingPage(QWidget):
                    if state["total_audio_sec"] > 0 else 0)
         self.progress.setRange(0, 100)
         self.progress.setValue(min(99, percent))
-        self.progress.setFormat("Распознавание речи: %p%")
+        self.progress.setFormat(PROCESSING_MESSAGES["recognition_progress_format"])
         if state["remaining"] == 0:
-            estimate = "Распознавание завершено; сохраняем результаты."
+            estimate = PROCESSING_MESSAGES["recognition_done"]
         elif state["ready"]:
-            estimate = f"Осталось примерно {format_duration(state['eta_sec'])}."
+            estimate = PROCESSING_MESSAGES["eta"].format(
+                duration=format_duration(state["eta_sec"]))
         else:
-            estimate = "Остаток уточнится после следующих пакетов."
-        self.stage_title.setText("Распознавание речи")
-        description = (
-            f"{estimate}\nОбработано речи: "
-            f"{format_duration(state['processed_audio_sec'])} из "
-            f"{format_duration(state['total_audio_sec'])}.")
+            estimate = PROCESSING_MESSAGES["eta_warming"]
+        self.stage_title.setText(PROCESSING_MESSAGES["recognition_title"])
+        description = PROCESSING_MESSAGES["processed_audio"].format(
+            estimate=estimate,
+            processed=format_duration(state["processed_audio_sec"]),
+            total=format_duration(state["total_audio_sec"]))
         self.stage_description.setText(description)
         return description
 
     def set_elapsed(self, seconds: float) -> None:
-        self.elapsed_label.setText(f"Прошло: {format_duration(seconds)}")
+        self.elapsed_label.setText(PROCESSING_MESSAGES["elapsed"].format(
+            duration=format_duration(seconds)))
 
     def show_waiting_notice(self) -> None:
         self.stage_description.setText(
-            self.stage_description.text() + "\nОжидаем данные сервера.")
+            self.stage_description.text() + "\n" + PROCESSING_MESSAGES["waiting"])
 
     def finish_progress(self, success: bool = False) -> None:
         self.progress.setRange(0, 100)

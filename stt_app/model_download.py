@@ -7,6 +7,7 @@ Xet, but it leans on internals: check it when the hub version changes.
 
 from .huggingface_progress import download_progress
 from .errors import AppError, MODEL_DOWNLOAD_FAILED
+from .messages import DOWNLOAD_MESSAGES
 
 
 MODEL_ID = "ai-sage/GigaAM-Multilingual-v2"
@@ -26,7 +27,7 @@ def prepare_model(report, *, cache_dir=None, files=MODEL_FILES):
 
     options = {"repo_id": MODEL_ID, "revision": MODEL_REVISION,
                "cache_dir": cache_dir}
-    report.emit("stage", "Проверка файлов модели в локальном кэше…",
+    report.emit("stage", DOWNLOAD_MESSAGES["cache_check"],
                 stage="model_cache")
     missing = []
     for name in files:
@@ -37,13 +38,12 @@ def prepare_model(report, *, cache_dir=None, files=MODEL_FILES):
     if not missing:
         return
 
-    report.emit("stage", "Скачивание недостающих файлов модели с Hugging Face… "
-                "Ожидание соединения. Аудиофайл никуда не отправляется.",
+    report.emit("stage", DOWNLOAD_MESSAGES["downloading"],
                 stage="model_downloading")
     with download_progress(report):
         for index, name in enumerate(missing, 1):
-            report.emit("stage", f"Скачивание модели: {name} "
-                        f"(файл {index} из {len(missing)}). Ожидание данных…",
+            report.emit("stage", DOWNLOAD_MESSAGES["file_progress"].format(
+                        name=name, index=index, count=len(missing)),
                         stage="model_downloading")
             try:
                 hf_hub_download(filename=name, **options)
@@ -54,5 +54,5 @@ def prepare_model(report, *, cache_dir=None, files=MODEL_FILES):
                     MODEL_DOWNLOAD_FAILED,
                     filename=name,
                 ) from exc
-            report.emit("log", f"Файл модели скачан: {name}")
-    report.emit("log", "Скачивание файлов модели завершено.")
+            report.emit("log", DOWNLOAD_MESSAGES["file_downloaded"].format(name=name))
+    report.emit("log", DOWNLOAD_MESSAGES["downloaded"])

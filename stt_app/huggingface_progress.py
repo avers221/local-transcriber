@@ -5,6 +5,8 @@ import importlib
 import io
 import time
 
+from .messages import DOWNLOAD_MESSAGES, PROGRESS_MESSAGES
+
 
 @contextmanager
 def download_progress(report):
@@ -16,8 +18,7 @@ def download_progress(report):
         original = progress_module.tqdm
     except (ImportError, AttributeError) as exc:
         raise RuntimeError(
-            "Установленная версия huggingface-hub несовместима с адаптером "
-            "прогресса загрузки. Проверьте requirements.txt."
+            PROGRESS_MESSAGES["hub_incompatible"]
         ) from exc
 
     class Progress(BaseProgress):
@@ -48,7 +49,7 @@ def download_progress(report):
             size = max(0, int(self.n))
             total = int(self.total) if self.total is not None else None
             rate = max(0, size - self._initial) / max(0.001, now - self._started)
-            report.emit("download_progress", "Скачивание модели…",
+            report.emit("download_progress", DOWNLOAD_MESSAGES["progress"],
                         file=self.desc, downloaded_bytes=size, total_bytes=total,
                         bytes_per_sec=rate)
 

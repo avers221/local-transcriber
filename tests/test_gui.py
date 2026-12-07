@@ -13,7 +13,15 @@ from PyQt6.QtTest import QSignalSpy
 from PyQt6.QtCore import QProcess, Qt
 from gui import MainWindow
 from stt_app.transcription_runner import TranscriptionRunner
-from stt_app.errors import GPU_OUT_OF_MEMORY, MODEL_DOWNLOAD_FAILED, NO_SPEECH
+from stt_app.errors import (
+    ERROR_MESSAGES, GPU_OUT_OF_MEMORY, INPUT_NOT_FOUND, INVALID_INPUT_TYPE,
+    MODEL_DOWNLOAD_FAILED, NO_SPEECH, PROCESS_START_FAILED,
+)
+from stt_app.messages import (
+    GUI_MESSAGES, PROCESSING_MESSAGES, REPORTING_MESSAGES, RESULT_MESSAGES,
+    STAGE_MESSAGES,
+)
+from stt_app.reporting import format_download, format_duration
 
 
 class GuiTests(unittest.TestCase):
@@ -33,23 +41,24 @@ class GuiTests(unittest.TestCase):
         self.assertGreater(window.diagnostics.log.height(), before - 10)
         window.close()
 
-    def test_ready_view_uses_task_focused_pyqt_widgets_and_collapsed_details(self):
+    def test_ready_view_uses_catalog_title_and_task_focused_widgets(self):
         window = MainWindow()
         self.assertEqual(window.pages.count(), 3)
         self.assertIs(window.pages.currentWidget(), window.ready_page)
         self.assertTrue(hasattr(window.ready_page, "selected_source"))
         self.assertTrue(window.ready_page.drop_target.acceptDrops())
         self.assertFalse(window.diagnostics.details_panel.isVisible())
-        self.assertEqual(window.windowTitle(), "Транскрибация аудио и видео")
+        self.assertEqual(window.windowTitle(), GUI_MESSAGES["window_title"])
         window.close()
 
     def test_processing_page_exposes_stage_presentation(self):
         window = MainWindow()
         page = window.processing_page
         self.assertTrue(callable(getattr(page, "show_stage", None)))
-        page.show_stage("Поиск речи в записи", "Определяем речевые фрагменты.")
-        self.assertEqual(page.stage_title.text(), "Поиск речи в записи")
-        self.assertEqual(page.stage_description.text(), "Определяем речевые фрагменты.")
+        title, description = STAGE_MESSAGES["recognizing"]
+        page.show_stage(title, description)
+        self.assertEqual(page.stage_title.text(), title)
+        self.assertEqual(page.stage_description.text(), description)
         window.close()
 
     def test_processing_page_renders_elapsed_waiting_and_cancel_action(self):
@@ -58,8 +67,10 @@ class GuiTests(unittest.TestCase):
         cancelled = QSignalSpy(page.cancel_requested)
         page.set_elapsed(65)
         page.show_waiting_notice()
-        self.assertEqual(page.elapsed_label.text(), "Прошло: 1 мин 5 с")
-        self.assertIn("Ожидаем данные сервера", page.stage_description.text())
+        self.assertEqual(page.elapsed_label.text(),
+                         PROCESSING_MESSAGES["elapsed"].format(
+                             duration=format_duration(65)))
+        self.assertIn(PROCESSING_MESSAGES["waiting"], page.stage_description.text())
         page.cancel_btn.click()
         self.assertEqual(len(cancelled), 1)
         window.close()
@@ -69,21 +80,23 @@ class GuiTests(unittest.TestCase):
         page = window.result_page
         self.assertTrue(callable(getattr(page, "show_success", None)))
         page.show_success(duration_sec=49, elapsed_sec=12, no_speech=False)
-        self.assertEqual(page.result_title.text(), "Расшифровка готова")
-        self.assertIn("Запись: 49 с", page.result_summary.text())
+        self.assertEqual(page.result_title.text(), RESULT_MESSAGES["success_title"])
+        self.assertIn(format_duration(49), page.result_summary.text())
         window.close()
 
     def test_status_pages_show_stage_and_no_speech_outcome_without_dialogs(self):
         window = MainWindow()
         window.started_at = time.monotonic()
         window._handle_stage({"stage": "recognizing", "message": "VAD"})
-        self.assertIn("Поиск речи", window.processing_page.stage_title.text())
-        self.assertIn("процент пока недоступен",
-                      window.processing_page.stage_description.text())
+        self.assertEqual(window.processing_page.stage_title.text(),
+                         STAGE_MESSAGES["recognizing"][0])
+        self.assertEqual(window.processing_page.stage_description.text(),
+                         STAGE_MESSAGES["recognizing"][1])
         window.no_speech = True
         window.completed = True
         window._show_result()
-        self.assertEqual(window.result_page.result_title.text(), "Речь не найдена")
+        self.assertEqual(window.result_page.result_title.text(),
+                         RESULT_MESSAGES["no_speech_title"])
         self.assertFalse(window.result_page.open_md_btn.isEnabled())
         window.close()
 
@@ -95,28 +108,31 @@ class GuiTests(unittest.TestCase):
         window._on_event({"v": 1, "event": "warning", "code": "other_warning",
                           "message": "Different wording"})
         window._show_result()
-        self.assertEqual(window.result_page.result_title.text(), "Речь не найдена")
+        self.assertEqual(window.result_page.result_title.text(),
+                         RESULT_MESSAGES["no_speech_title"])
         self.assertFalse(window.result_page.open_md_btn.isEnabled())
         window.close()
 
     def test_error_page_expands_details_without_modal_dialog(self):
         window = MainWindow()
         window._on_event({"v": 1, "event": "error", "code": GPU_OUT_OF_MEMORY,
-                          "message": "Не хватило памяти видеокарты"})
+                          "message": "synthetic diagnostic"})
         window._on_finished(1, False)
         self.assertIs(window.pages.currentWidget(), window.result_page)
-        self.assertIn("памяти видеокарты", window.result_page.result_summary.text())
+        self.assertEqual(window.result_page.result_summary.text(),
+                         "synthetic diagnostic")
         self.assertTrue(window.diagnostics.details_toggle.isChecked())
         window.close()
 
     def test_recovery_actions_follow_error_code_not_message(self):
         window = MainWindow()
         window._on_event({"v": 1, "event": "error", "code": GPU_OUT_OF_MEMORY,
-                          "message": "Текст может свободно измениться."})
+                          "message": "synthetic wording may change"})
         window._on_finished(1, False)
         self.assertFalse(window.result_page.retry_cpu_btn.isHidden())
         self.assertTrue(window.result_page.retry_download_btn.isHidden())
-        self.assertEqual(window.result_page.result_summary.text(), "Текст может свободно измениться.")
+        self.assertEqual(window.result_page.result_summary.text(),
+                         "synthetic wording may change")
         window.close()
 
     def test_error_looking_stderr_does_not_enable_code_specific_recovery(self):
@@ -125,7 +141,8 @@ class GuiTests(unittest.TestCase):
         window._on_finished(1, False)
         self.assertTrue(window.result_page.retry_cpu_btn.isHidden())
         self.assertTrue(window.result_page.retry_download_btn.isHidden())
-        self.assertIn("Откройте «Подробности»", window.result_page.result_summary.text())
+        self.assertEqual(window.result_page.result_summary.text(),
+                         ERROR_MESSAGES["process_failed"])
         window.close()
 
     def test_error_message_is_retained_after_diagnostic_log_limit(self):
@@ -147,7 +164,7 @@ class GuiTests(unittest.TestCase):
         window._on_proc_error()
         self.assertFalse(window.timer.isActive())
         self.assertEqual(window.result_page.result_summary.text(),
-                         "Не удалось запустить процесс распознавания.")
+                         ERROR_MESSAGES[PROCESS_START_FAILED])
         window.close()
 
     def test_only_codes_with_recovery_actions_offer_them(self):
@@ -169,21 +186,21 @@ class GuiTests(unittest.TestCase):
 
     def test_gpu_oom_exposes_explicit_cpu_retry_action(self):
         window = MainWindow()
-        window._show_error("Текст", GPU_OUT_OF_MEMORY)
+        window._show_error("synthetic diagnostic", GPU_OUT_OF_MEMORY)
         self.assertFalse(window.result_page.retry_cpu_btn.isHidden())
         self.assertTrue(window.result_page.retry_download_btn.isHidden())
         window.close()
 
     def test_download_failure_exposes_explicit_retry_action(self):
         window = MainWindow()
-        window._show_error("Текст", MODEL_DOWNLOAD_FAILED)
+        window._show_error("synthetic diagnostic", MODEL_DOWNLOAD_FAILED)
         self.assertFalse(window.result_page.retry_download_btn.isHidden())
         self.assertTrue(window.result_page.retry_cpu_btn.isHidden())
         window.close()
 
     def test_error_reset_hides_recovery_actions(self):
         window = MainWindow()
-        window._show_error("Текст", GPU_OUT_OF_MEMORY)
+        window._show_error("synthetic diagnostic", GPU_OUT_OF_MEMORY)
         self.assertFalse(window.result_page.retry_cpu_btn.isHidden())
         window._prepare_another_run()
         self.assertTrue(window.result_page.retry_cpu_btn.isHidden())
@@ -247,10 +264,10 @@ class GuiTests(unittest.TestCase):
         })
         self.assertFalse(page.advanced_panel.isVisible())
         self.assertEqual(page.language_combo.count(), 22)
-        from stt_app.ready_page import LANGUAGES
+        from stt_app.ready_page import LANGUAGE_KEYS
         self.assertEqual({page.language_combo.itemData(i)
                           for i in range(page.language_combo.count())},
-                         {code for code, _label in LANGUAGES})
+                         {code for code, _key in LANGUAGE_KEYS})
         window.close()
 
     def test_file_selection_shows_compact_filename_and_rejects_text_results(self):
@@ -265,10 +282,11 @@ class GuiTests(unittest.TestCase):
             self.assertIn(audio.name, page.selected_file_label.text())
             self.assertEqual(page.selected_source, audio)
             self.assertFalse(page.drop_target.isHidden())
-            self.assertIn("другой", page.drop_target.title.text())
+            self.assertEqual(page.drop_target.title.text(),
+                             GUI_MESSAGES["drop_another_prompt"])
             self.assertFalse(page.choose_another_btn.isHidden())
             self.assertFalse(page.set_selected_file(str(transcript)))
-            self.assertIn("аудио- или видеофайл", page.status.text())
+            self.assertEqual(page.status.text(), ERROR_MESSAGES[INVALID_INPUT_TYPE])
             window.close()
 
     def test_browse_button_selects_file_returned_by_dialog(self):
@@ -279,6 +297,7 @@ class GuiTests(unittest.TestCase):
             with patch("stt_app.ready_page.QFileDialog.getOpenFileName",
                        return_value=(str(source), "")):
                 window.ready_page.browse_btn.click()
+            self.assertEqual(window.ready_page.browse_btn.text(), GUI_MESSAGES["browse"])
             self.assertEqual(window.ready_page.selected_source, source)
             self.assertIn(source.name, window.ready_page.selected_file_label.text())
             window.close()
@@ -314,10 +333,15 @@ class GuiTests(unittest.TestCase):
         window.completed = True
         window._show_result()
         self.assertIs(window.pages.currentWidget(), window.result_page)
-        self.assertEqual(window.result_page.open_md_btn.text(), "Открыть текст")
+        self.assertEqual(window.result_page.open_md_btn.text(),
+                         RESULT_MESSAGES["open_text"])
         self.assertTrue(window.result_page.open_md_btn.isEnabled())
         self.assertTrue(window.result_page.new_run_btn.isEnabled())
-        self.assertIn("Запись: 49 с", window.result_page.result_summary.text())
+        self.assertEqual(window.result_page.result_summary.text(),
+                         RESULT_MESSAGES["duration_summary"].format(
+                             duration=format_duration(49)) +
+                         RESULT_MESSAGES["elapsed_summary"].format(
+                             duration=format_duration(0)))
         window.close()
 
     def test_runner_forwards_selected_processing_options(self):
@@ -341,7 +365,7 @@ class GuiTests(unittest.TestCase):
                           "message": "source"})
         window._on_event({"v": 1, "event": "device", "device": "cuda", "message": "cuda"})
         window._on_event({"v": 1, "event": "stage", "stage": "recognizing",
-                          "message": "Распознавание"})
+                          "message": "synthetic stage wording"})
         window._on_event({"v": 1, "event": "inference_total", "total_segments": 100,
                           "total_audio_sec": 10000, "message": "VAD done"})
         for i in range(1, 3):
@@ -359,17 +383,23 @@ class GuiTests(unittest.TestCase):
         page = window.processing_page
         self.assertEqual(page.progress.maximum(), 100)
         self.assertEqual(page.progress.value(), 50)
-        self.assertIn("Осталось примерно 25 с", page.stage_description.text())
-        self.assertNotIn("фрагмент", page.stage_description.text().lower())
-        self.assertNotIn("фрагмент", window.diagnostics.log.toPlainText().lower())
-        self.assertNotIn("Ориентировочное время", window.diagnostics.log.toPlainText())
+        self.assertEqual(page.stage_title.text(),
+                         PROCESSING_MESSAGES["recognition_title"])
+        self.assertEqual(page.progress.format(),
+                         PROCESSING_MESSAGES["recognition_progress_format"])
+        self.assertEqual(page.stage_description.text(),
+                         PROCESSING_MESSAGES["processed_audio"].format(
+                             estimate=PROCESSING_MESSAGES["eta"].format(
+                                 duration=format_duration(25)),
+                             processed=format_duration(5000),
+                             total=format_duration(10000)))
         window.close()
 
     def test_fragmented_events_and_stderr(self):
         window = MainWindow()
         events = [
-            {"v": 1, "event": "device", "device": "cuda", "message": "Устройство: cuda"},
-            {"v": 1, "event": "completed", "message": "Готово",
+            {"v": 1, "event": "device", "device": "cuda", "message": "synthetic device event"},
+            {"v": 1, "event": "completed", "message": "synthetic completion event",
              "json_path": "/tmp/имя и файл.json", "md_path": "/tmp/имя и файл.md",
              "elapsed_sec": 1.0},
         ]
@@ -377,10 +407,11 @@ class GuiTests(unittest.TestCase):
         for byte in data:
             window.runner.consume_stdout(bytes([byte]))
         window.runner.consume_stdout(b"", final=True)
-        window.runner.consume_stderr("Ошибка модели".encode(), final=True)
+        window.runner.consume_stderr("synthetic model diagnostic".encode(), final=True)
         self.assertTrue(window.completed)
         self.assertEqual(window.json_path.name, "имя и файл.json")
-        self.assertIn("Ошибка модели", window.diagnostics.technical_log.toPlainText())
+        self.assertIn("synthetic model diagnostic",
+                      window.diagnostics.technical_log.toPlainText())
         window.close()
 
     def test_invalid_known_events_do_not_reach_gui_handler(self):
@@ -471,7 +502,8 @@ class GuiTests(unittest.TestCase):
         window = MainWindow()
         line = b"cache-system uses symlinks by default\n"
         window.runner.consume_stderr(line + line)
-        self.assertEqual(window.diagnostics.log.toPlainText().count("Предупреждение, не ошибка"), 1)
+        self.assertEqual(window.diagnostics.log.toPlainText().count(
+            REPORTING_MESSAGES["symlink_warning"]), 1)
         self.assertNotIn("cache-system", window.diagnostics.log.toPlainText())
         self.assertEqual(window.diagnostics.technical_log.toPlainText().count("cache-system"), 2)
         window.close()
@@ -484,11 +516,14 @@ class GuiTests(unittest.TestCase):
         window._tick()
         page = window.processing_page
         self.assertEqual(page.progress.value(), 25)
-        self.assertIn("25.0 МБ из 100.0 МБ", page.stage_description.text())
-        self.assertIn("около 1,6 ГБ", page.stage_description.text())
-        self.assertIn("без интернета", page.stage_description.text())
+        self.assertIn(format_download({"file": "weights", "downloaded_bytes": 25_000_000,
+                                      "total_bytes": 100_000_000,
+                                      "bytes_per_sec": 1_000_000}),
+                      page.stage_description.text())
+        self.assertEqual(page.stage_title.text(),
+                         PROCESSING_MESSAGES["download_title"])
         window._on_event({"v": 1, "event": "stage", "stage": "model_loading",
-                          "message": "Загрузка модели в память"})
+                           "message": "synthetic model loading"})
         window._tick()
         self.assertIsNone(window.download_event)
         self.assertEqual(window.processing_page.progress.maximum(), 0)
@@ -496,11 +531,12 @@ class GuiTests(unittest.TestCase):
 
     def test_download_unknown_size_has_no_percentage(self):
         window = MainWindow()
-        window._on_event({"v": 1, "event": "download_progress", "file": "weights",
-                          "downloaded_bytes": 100, "total_bytes": None,
-                          "bytes_per_sec": 0})
+        event = {"v": 1, "event": "download_progress", "file": "weights",
+                 "downloaded_bytes": 100, "total_bytes": None,
+                 "bytes_per_sec": 0}
+        window._on_event(event)
         self.assertEqual(window.processing_page.progress.maximum(), 0)
-        self.assertNotIn("Осталось", window.ready_page.status.text())
+        self.assertEqual(window.ready_page.status.text(), format_download(event))
         window.close()
 
     def _start_worker(self, directory, script):
@@ -570,7 +606,8 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
                 window.start()
             runner_start.assert_not_called()
             warning.assert_called_once()
-            self.assertIn("Файл не найден", warning.call_args.args[2])
+            self.assertEqual(warning.call_args.args[2],
+                             ERROR_MESSAGES[INPUT_NOT_FOUND].format(path=source))
             self.assertIs(window.pages.currentWidget(), window.ready_page)
             window.close()
 
@@ -609,7 +646,8 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             self.assertFalse(window.ready_page.start_btn.isEnabled())
             self.assertTrue(finished.wait(5000))
             self.assertFalse(critical.called)
-            self.assertIn("отменена", window.processing_page.stage_description.text())
+            self.assertEqual(window.processing_page.stage_title.text(),
+                             GUI_MESSAGES["cancelled_title"])
             self.assertTrue(window.ready_page.start_btn.isEnabled())
 
     def test_stderr_is_in_inline_error_and_details(self):
@@ -620,7 +658,8 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             finished = QSignalSpy(window.runner.process.finished)
             self.assertTrue(finished.wait(5000))
             self.assertFalse(critical.called)
-            self.assertIn("Подробности", window.result_page.result_summary.text())
+            self.assertIn(GUI_MESSAGES["details"],
+                          window.result_page.result_summary.text())
             self.assertIn("model failed", window.diagnostics.technical_log.toPlainText())
         self.assertEqual(window.processing_page.progress.value(), 0)
 

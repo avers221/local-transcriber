@@ -13,12 +13,14 @@ from stt_app.reporting import (InferenceEta, explain_download_warning,
                                format_download)
 from stt_app.transcription_runner import TranscriptionRunner
 from stt_app.errors import (
-    ERROR_MESSAGES, NO_SPEECH, PROCESS_FAILED, PROCESS_START_FAILED,
+    ERROR_MESSAGES, INPUT_NOT_FOUND, NO_SPEECH,
+    PROCESS_FAILED, PROCESS_START_FAILED,
 )
 from stt_app.ready_page import ReadyPage
 from stt_app.processing_page import ProcessingPage
 from stt_app.result_page import ResultPage
 from stt_app.diagnostics_panel import DiagnosticsPanel
+from stt_app.messages import GUI_MESSAGES, STAGE_MESSAGES
 
 STT_SCRIPT = Path(__file__).resolve().parent / "stt.py"
 
@@ -26,7 +28,7 @@ STT_SCRIPT = Path(__file__).resolve().parent / "stt.py"
 class MainWindow(QWidget):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Транскрибация аудио и видео")
+        self.setWindowTitle(GUI_MESSAGES["window_title"])
         self.setMinimumSize(580, 480)
         self.resize(760, 620)
 
@@ -65,10 +67,10 @@ class MainWindow(QWidget):
         root.setContentsMargins(24, 24, 24, 24)
         root.setSpacing(16)
 
-        title = QLabel("Транскрибация записи")
+        title = QLabel(GUI_MESSAGES["header_title"])
         title.setObjectName("pageTitle")
         title.setStyleSheet("font-size: 20px; font-weight: 600;")
-        subtitle = QLabel("Аудио и видео обрабатываются на этом компьютере.")
+        subtitle = QLabel(GUI_MESSAGES["header_subtitle"])
         subtitle.setWordWrap(True)
         root.addWidget(title)
         root.addWidget(subtitle)
@@ -99,16 +101,17 @@ class MainWindow(QWidget):
     def start(self) -> None:
         source = self.ready_page.selected_source
         if source is None or not source.is_file():
-            message = (f"Файл не найден: {source}" if source is not None
-                       else "Выберите аудио- или видеофайл.")
-            QMessageBox.warning(self, "Неверный файл",
+            message = (ERROR_MESSAGES[INPUT_NOT_FOUND].format(path=source)
+                       if source is not None else GUI_MESSAGES["select_media"])
+            QMessageBox.warning(self, GUI_MESSAGES["invalid_file_title"],
                                 message)
             return
 
         self._reset_run_state()
         self.processing_page.set_source_name(source.name)
         self.processing_page.show_stage(
-            "Подготовка записи", "Проверяем файл и готовим модель.")
+            GUI_MESSAGES["prepare_recording_title"],
+            GUI_MESSAGES["prepare_recording_description"])
         self.pages.setCurrentWidget(self.processing_page)
         self._set_running(True)
         self.started_at = self.last_message_at = time.monotonic()
@@ -135,15 +138,15 @@ class MainWindow(QWidget):
         self.timer.stop()
         self.runner.cancel()
         self.processing_page.set_running(False)
-        self.processing_page.show_stage("Обработка отменена",
-            "Частичный результат не сохраняется. Можно выбрать другую запись.")
+        self.processing_page.show_stage(
+            GUI_MESSAGES["cancelled_title"], GUI_MESSAGES["cancelled_description"])
 
     def _append_log(self, message: str) -> None:
         self.last_message_at = time.monotonic()
         self.diagnostics.append_user(message)
 
     def _on_invalid_event(self, line: str) -> None:
-        self._append_log(f"Некорректное событие процесса: {line}")
+        self._append_log(GUI_MESSAGES["invalid_event"].format(line=line))
 
     def _on_event(self, event: dict) -> None:
         kind = event["event"]
@@ -182,9 +185,7 @@ class MainWindow(QWidget):
         self.ready_page.set_status(text)
         total = event["total_bytes"]
         description = (
-            "При первой необходимости скачивается около 1,6 ГБ файлов модели, "
-            "которые останутся в локальном кэше. При полном кэше можно работать "
-            "без интернета. Аудиофайл никуда не отправляется. " + text)
+            GUI_MESSAGES["download_privacy"].format(progress=text))
         self.processing_page.show_download(
             description, event["downloaded_bytes"], total)
         if (event["file"] != self.last_download_file or
@@ -204,7 +205,7 @@ class MainWindow(QWidget):
             "remaining": event["total_segments"],
         }
         self.processing_page.show_inference_total(
-            "Анализ записи завершён. Начинаем распознавание.")
+            GUI_MESSAGES["inference_started"])
 
     def _handle_inference_progress(self, event):
         self.last_message_at = time.monotonic()
@@ -218,17 +219,8 @@ class MainWindow(QWidget):
     def _handle_stage(self, event):
         self.download_event = None
         stage = event["stage"]
-        messages = {
-            "preparing": ("Проверка записи", "Проверяем звуковую дорожку."),
-            "initializing": ("Подготовка распознавания", "Готовим необходимые библиотеки."),
-            "model_cache": ("Проверка локальной модели", "Ищем модель в локальном кэше."),
-            "model_downloading": ("Подготовка модели", "Загружаем недостающие файлы модели."),
-            "model_loading": ("Загрузка модели в память", "Модель загружена; это может занять некоторое время."),
-            "recognizing": ("Поиск речи в записи", "Определяем речевые фрагменты. На этом этапе процент пока недоступен."),
-            "saving": ("Сохранение результатов", "Записываем JSON и Markdown рядом с исходной записью."),
-        }
-        title, description = messages.get(
-            stage, (event["message"], "Обработка продолжается."))
+        title, description = STAGE_MESSAGES.get(
+            stage, (event["message"], GUI_MESSAGES["stage_fallback_description"]))
         self.processing_page.show_stage(title, description)
         self.ready_page.set_status(description)
         if stage == "recognizing":
@@ -280,10 +272,10 @@ class MainWindow(QWidget):
         self.processing_page.finish_progress()
         if cancelled:
             self.pages.setCurrentWidget(self.ready_page)
-            cancelled_message = (
-                "Обработка отменена. Частичный результат не сохраняется.")
+            cancelled_message = GUI_MESSAGES["cancelled_summary"]
             self.ready_page.set_status(cancelled_message)
-            self.processing_page.show_stage("Обработка отменена", cancelled_message)
+            self.processing_page.show_stage(
+                GUI_MESSAGES["cancelled_title"], cancelled_message)
             return
         if code != 0 or not self.completed:
             message = self.error_message or ERROR_MESSAGES[PROCESS_FAILED]
@@ -298,7 +290,7 @@ class MainWindow(QWidget):
         self._show_error(ERROR_MESSAGES[PROCESS_START_FAILED], PROCESS_START_FAILED)
 
     def _on_runtime_process_error(self, error: str) -> None:
-        self._on_stderr_line(f"Ошибка процесса QProcess: {error}")
+        self._on_stderr_line(GUI_MESSAGES["qprocess_error"].format(error=error))
 
     def _set_running(self, running: bool) -> None:
         self.ready_page.set_running(running)
@@ -307,7 +299,7 @@ class MainWindow(QWidget):
     def _prepare_another_run(self):
         self._reset_run_state()
         self.pages.setCurrentWidget(self.ready_page)
-        self.ready_page.set_status("Выберите запись или перетащите её в окно.")
+        self.ready_page.set_status(GUI_MESSAGES["ready_status"])
         self.processing_page.finish_progress()
 
     def _open(self, path: Path | None) -> None:

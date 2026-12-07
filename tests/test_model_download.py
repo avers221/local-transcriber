@@ -12,7 +12,8 @@ from huggingface_hub.errors import LocalEntryNotFoundError
 
 from stt_app.model_download import (MODEL_FILES, MODEL_REVISION, download_progress,
                                     prepare_model)
-from stt_app.errors import AppError, MODEL_DOWNLOAD_FAILED
+from stt_app.errors import AppError, ERROR_MESSAGES, MODEL_DOWNLOAD_FAILED
+from stt_app.messages import DOWNLOAD_MESSAGES
 from stt_app.reporting import Reporter
 
 
@@ -108,10 +109,12 @@ class DownloadTests(unittest.TestCase):
             raise OSError("Connection lost")
 
         with patch("huggingface_hub.hf_hub_download", side_effect=get):
-            with self.assertRaisesRegex(AppError, "Не удалось скачать файл модели") as raised:
+            with self.assertRaises(AppError) as raised:
                 prepare_model(Reporter(True, stream))
+        self.assertEqual(str(raised.exception), ERROR_MESSAGES[MODEL_DOWNLOAD_FAILED].format(
+            filename=MODEL_FILES[0]))
         self.assertEqual(raised.exception.code, MODEL_DOWNLOAD_FAILED)
-        self.assertNotIn("Скачивание файлов модели завершено", stream.getvalue())
+        self.assertNotIn(DOWNLOAD_MESSAGES["downloaded"], stream.getvalue())
 
     def test_download_failure_has_stable_code_and_preserves_cause(self):
         cause = OSError("connection refused")

@@ -6,18 +6,15 @@ import math
 import sys
 import threading
 
+from .messages import REPORTING_MESSAGES
+
 
 def explain_download_warning(line: str) -> str | None:
     """Explain known nonfatal Hub warnings without hiding the original."""
     if "cache-system uses symlinks" in line:
-        return ("Предупреждение, не ошибка: Windows не разрешает символические "
-                "ссылки. Скачивание продолжится, но кэш может занимать больше места. "
-                "При желании включите режим разработчика Windows; запуск "
-                "от администратора не требуется.")
+        return REPORTING_MESSAGES["symlink_warning"]
     if "Xet Storage is enabled" in line and "not installed" in line:
-        return ("Предупреждение, не ошибка: hf-xet отсутствует, скачивание "
-                "продолжится по HTTP. Для установки hf-xet повторите install.bat "
-                "(Windows) или ./install.sh (Linux/macOS).")
+        return REPORTING_MESSAGES["xet_warning"]
     return None
 
 
@@ -27,10 +24,12 @@ def format_duration(seconds: float) -> str:
     hours, remainder = divmod(total, 3600)
     minutes, seconds = divmod(remainder, 60)
     if hours:
-        return f"{hours} ч {minutes} мин {seconds} с"
+        return REPORTING_MESSAGES["duration_hours"].format(
+            hours=hours, minutes=minutes, seconds=seconds)
     if minutes:
-        return f"{minutes} мин {seconds} с"
-    return f"{seconds} с"
+        return REPORTING_MESSAGES["duration_minutes"].format(
+            minutes=minutes, seconds=seconds)
+    return REPORTING_MESSAGES["duration_seconds"].format(seconds=seconds)
 
 
 def format_download(event: dict) -> str:
@@ -38,13 +37,17 @@ def format_download(event: dict) -> str:
     size = max(0, event["downloaded_bytes"])
     total = event.get("total_bytes")
     rate = event.get("bytes_per_sec", 0)
-    text = f"Скачивание модели: {event['file']} · {size / 1_000_000:.1f} МБ"
+    text = REPORTING_MESSAGES["download_progress"].format(
+        file=event["file"], size=size / 1_000_000)
     if total:
-        text += f" из {total / 1_000_000:.1f} МБ"
+        text += REPORTING_MESSAGES["download_total"].format(
+            total=total / 1_000_000)
     if rate > 0:
-        text += f" · {rate / 1_000_000:.1f} МБ/с"
+        text += REPORTING_MESSAGES["download_rate"].format(
+            rate=rate / 1_000_000)
         if total and total > size:
-            text += f" · Осталось примерно {format_duration((total - size) / rate)}"
+            text += REPORTING_MESSAGES["download_eta"].format(
+                duration=format_duration((total - size) / rate))
     return text
 
 

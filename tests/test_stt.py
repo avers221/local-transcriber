@@ -11,10 +11,12 @@ from unittest.mock import Mock, patch
 
 from stt_app.model_download import MODEL_REVISION
 from stt_app.errors import (
-    AppError, AUDIO_READ_FAILED, MEDIA_TOOLS_MISSING, NO_AUDIO_STREAM,
+    AppError, AUDIO_READ_FAILED, ERROR_MESSAGES, INPUT_NOT_FOUND,
+    MEDIA_TOOLS_MISSING, NO_AUDIO_STREAM,
     UNEXPECTED_ERROR,
 )
 from stt_app.reporting import Reporter
+from stt_app.messages import CLI_MESSAGES
 from stt import load_model, probe_duration, run, transcribe, transcribe_with_progress
 from stt_app.export import sanitize_name
 
@@ -104,7 +106,8 @@ class AudioProbeTests(unittest.TestCase):
                 [sys.executable, str(Path(__file__).resolve().parents[1] / "stt.py"),
                  str(missing)], capture_output=True, text=True, timeout=15)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("не найден", result.stdout + result.stderr)
+        self.assertIn(ERROR_MESSAGES[INPUT_NOT_FOUND].format(path=missing.resolve()),
+                      result.stdout + result.stderr)
         self.assertNotIn("NameError", result.stderr)
 
     def test_cli_reports_stable_code_for_missing_input(self):
@@ -136,8 +139,9 @@ class AudioProbeTests(unittest.TestCase):
              "missing.wav", "--group-sec", "0"],
             capture_output=True, text=True, timeout=15)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("--group-sec должен быть положительным", result.stderr)
-        self.assertNotIn("не найден", result.stdout + result.stderr)
+        self.assertIn(CLI_MESSAGES["invalid_group_sec"], result.stderr)
+        self.assertNotIn(ERROR_MESSAGES[INPUT_NOT_FOUND].split("{path}")[0],
+                         result.stdout + result.stderr)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
                          "Requires FFmpeg and ffprobe")

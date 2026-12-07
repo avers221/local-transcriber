@@ -7,22 +7,21 @@ from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
     QLabel, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
+from .errors import ERROR_MESSAGES, INPUT_NOT_FOUND, INVALID_INPUT_TYPE
+from .messages import GUI_MESSAGES
 
 
-FILE_FILTER = (
-    "Аудио и видео (*.mp4 *.mkv *.mov *.webm *.avi *.wav *.mp3 *.flac "
-    "*.m4a *.ogg *.aac *.opus *.wma);;Все файлы (*)"
+LANGUAGE_KEYS = (
+    ("ru", "language_ru"), ("en", "language_en"), ("kk", "language_kk"),
+    ("ky", "language_ky"), ("uz", "language_uz"), ("be", "language_be"),
+    ("fr", "language_fr"), ("es", "language_es"), ("ba", "language_ba"),
+    ("ka", "language_ka"), ("hy", "language_hy"), ("ro", "language_ro"),
+    ("tk", "language_tk"), ("az", "language_az"), ("tg", "language_tg"),
+    ("de", "language_de"), ("it", "language_it"), ("nl", "language_nl"),
+    ("pl", "language_pl"), ("pt", "language_pt"), ("tt", "language_tt"),
+    ("auto", "language_auto"),
 )
-LANGUAGES = (
-    ("ru", "Русский"), ("en", "Английский"), ("kk", "Казахский"),
-    ("ky", "Киргизский"), ("uz", "Узбекский"), ("be", "Белорусский"),
-    ("fr", "Французский"), ("es", "Испанский"), ("ba", "Башкирский"),
-    ("ka", "Грузинский"), ("hy", "Армянский"), ("ro", "Румынский"),
-    ("tk", "Туркменский"), ("az", "Азербайджанский"), ("tg", "Таджикский"),
-    ("de", "Немецкий"), ("it", "Итальянский"), ("nl", "Нидерландский"),
-    ("pl", "Польский"), ("pt", "Португальский"), ("tt", "Татарский"),
-    ("auto", "Определить автоматически"),
-)
+LANGUAGES = tuple((code, GUI_MESSAGES[key]) for code, key in LANGUAGE_KEYS)
 
 
 class DropArea(QFrame):
@@ -37,7 +36,7 @@ class DropArea(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(8)
-        self.title = QLabel("Перетащите аудио- или видеофайл сюда")
+        self.title = QLabel(GUI_MESSAGES["drop_prompt"])
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title.setWordWrap(True)
         layout.addWidget(self.title)
@@ -81,9 +80,9 @@ class ReadyPage(QWidget):
         self.selected_file_label.setWordWrap(True)
         self.selected_file_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.browse_btn = QPushButton("Выбрать файл…")
+        self.browse_btn = QPushButton(GUI_MESSAGES["browse"])
         self.browse_btn.clicked.connect(self.pick_file)
-        self.choose_another_btn = QPushButton("Выбрать другой файл…")
+        self.choose_another_btn = QPushButton(GUI_MESSAGES["browse_another"])
         self.choose_another_btn.clicked.connect(self.pick_file)
         self.choose_another_btn.hide()
         file_row = QHBoxLayout()
@@ -96,22 +95,21 @@ class ReadyPage(QWidget):
         settings.setHorizontalSpacing(12)
         settings.setVerticalSpacing(10)
         self.language_combo = QComboBox()
-        for code, label in LANGUAGES:
-            self.language_combo.addItem(label, code)
-        self.language_combo.setToolTip(
-            "Если язык записи известен, выберите его явно для лучшего результата.")
+        for code, key in LANGUAGE_KEYS:
+            self.language_combo.addItem(GUI_MESSAGES[key], code)
+        self.language_combo.setToolTip(GUI_MESSAGES["language_tooltip"])
         self.device_combo = QComboBox()
-        for code, label in (("auto", "Автоматически"), ("cpu", "Процессор"),
-                            ("cuda", "Видеокарта NVIDIA")):
-            self.device_combo.addItem(label, code)
-        settings.addWidget(QLabel("Язык записи:"), 0, 0)
+        for code, key in (("auto", "device_auto"), ("cpu", "device_cpu"),
+                          ("cuda", "device_cuda")):
+            self.device_combo.addItem(GUI_MESSAGES[key], code)
+        settings.addWidget(QLabel(GUI_MESSAGES["language_label"]), 0, 0)
         settings.addWidget(self.language_combo, 0, 1)
-        settings.addWidget(QLabel("Устройство:"), 0, 2)
+        settings.addWidget(QLabel(GUI_MESSAGES["device_label"]), 0, 2)
         settings.addWidget(self.device_combo, 0, 3)
         layout.addLayout(settings)
 
         self.advanced_toggle = QToolButton()
-        self.advanced_toggle.setText("Дополнительные настройки")
+        self.advanced_toggle.setText(GUI_MESSAGES["advanced_settings"])
         self.advanced_toggle.setCheckable(True)
         self.advanced_toggle.setToolButtonStyle(
             Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -122,23 +120,23 @@ class ReadyPage(QWidget):
         self.advanced_panel = QWidget()
         advanced = QGridLayout(self.advanced_panel)
         advanced.setContentsMargins(0, 0, 0, 0)
-        self.words_checkbox = QCheckBox("Пословные временные метки")
+        self.words_checkbox = QCheckBox(GUI_MESSAGES["word_timestamps"])
         self.group_sec_spin = QSpinBox()
         self.group_sec_spin.setRange(1, 3600)
         self.group_sec_spin.setValue(120)
-        self.raw_checkbox = QCheckBox("Сохранять необработанный текст")
+        self.raw_checkbox = QCheckBox(GUI_MESSAGES["raw_text"])
         self.raw_checkbox.setChecked(True)
-        self.group_sec_spin.setToolTip("Длительность абзаца в Markdown, секунд")
+        self.group_sec_spin.setToolTip(GUI_MESSAGES["paragraph_duration_tooltip"])
         advanced.addWidget(self.words_checkbox, 0, 0, 1, 2)
-        advanced.addWidget(QLabel("Абзац в Markdown, секунд:"), 1, 0)
+        advanced.addWidget(QLabel(GUI_MESSAGES["paragraph_duration_label"]), 1, 0)
         advanced.addWidget(self.group_sec_spin, 1, 1)
         advanced.addWidget(self.raw_checkbox, 2, 0, 1, 2)
         self.advanced_panel.hide()
         layout.addWidget(self.advanced_panel)
 
-        self.status = QLabel("Выберите запись или перетащите её в окно.")
+        self.status = QLabel(GUI_MESSAGES["ready_status"])
         self.status.setWordWrap(True)
-        self.start_btn = QPushButton("Распознать")
+        self.start_btn = QPushButton(GUI_MESSAGES["start"])
         self.start_btn.setDefault(True)
         self.start_btn.clicked.connect(self.start_requested.emit)
         layout.addWidget(self.status)
@@ -159,25 +157,26 @@ class ReadyPage(QWidget):
     def set_selected_file(self, raw: str) -> bool:
         path = Path(raw).expanduser()
         if not path.is_file():
-            self.status.setText(f"Файл не найден: {raw}")
+            self.status.setText(ERROR_MESSAGES[INPUT_NOT_FOUND].format(path=raw))
             return False
         if path.suffix.lower() in (".json", ".md"):
-            self.status.setText("Выберите аудио- или видеофайл, не JSON/Markdown.")
+            self.status.setText(ERROR_MESSAGES[INVALID_INPUT_TYPE])
             return False
         self.selected_source = path
         self.selected_file_label.setText(f"♫  {path.name}\n{path.parent}")
         self.drop_target.show()
         self.drop_target.title.setText(
-            "Перетащите другой аудио- или видеофайл сюда")
+            GUI_MESSAGES["drop_another_prompt"])
         self.drop_target.setMinimumHeight(64)
         self.browse_btn.hide()
         self.choose_another_btn.show()
-        self.status.setText("Файл выбран. Проверьте язык и нажмите «Распознать».")
+        self.status.setText(GUI_MESSAGES["file_selected"])
         return True
 
     def pick_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self, "Выбрать файл", "", FILE_FILTER)
+            self, GUI_MESSAGES["file_dialog_title"], "",
+            GUI_MESSAGES["file_filter"])
         if path:
             self.set_selected_file(path)
 

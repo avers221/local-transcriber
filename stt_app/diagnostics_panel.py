@@ -4,6 +4,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QApplication, QPlainTextEdit, QPushButton, QToolButton, QVBoxLayout, QWidget,
 )
+from .messages import GUI_MESSAGES
 
 
 class DiagnosticsPanel(QWidget):
@@ -18,7 +19,7 @@ class DiagnosticsPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.details_toggle = QToolButton()
-        self.details_toggle.setText("Подробности")
+        self.details_toggle.setText(GUI_MESSAGES["details"])
         self.details_toggle.setCheckable(True)
         self.details_toggle.setToolButtonStyle(
             Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -31,12 +32,12 @@ class DiagnosticsPanel(QWidget):
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(500)
-        self.log.setPlaceholderText("Сообщения о ходе обработки…")
+        self.log.setPlaceholderText(GUI_MESSAGES["user_log_placeholder"])
         self.technical_log = QPlainTextEdit()
         self.technical_log.setReadOnly(True)
         self.technical_log.setMaximumBlockCount(500)
-        self.technical_log.setPlaceholderText("Техническая диагностика…")
-        self.copy_diagnostics_btn = QPushButton("Скопировать диагностику")
+        self.technical_log.setPlaceholderText(GUI_MESSAGES["technical_log_placeholder"])
+        self.copy_diagnostics_btn = QPushButton(GUI_MESSAGES["copy_diagnostics"])
         self.copy_diagnostics_btn.clicked.connect(self.copy_diagnostics)
         panel_layout.addWidget(self.log)
         panel_layout.addWidget(self.technical_log)
@@ -55,7 +56,7 @@ class DiagnosticsPanel(QWidget):
     def append_technical(self, message: str) -> None:
         self.technical_log.appendPlainText(message)
         self._append_diagnostic(message)
-        self.details_toggle.setText("Подробности (есть диагностика)")
+        self.details_toggle.setText(GUI_MESSAGES["details_with_diagnostics"])
 
     def _append_diagnostic(self, message: str) -> None:
         self.diagnostic_lines.append(message)
@@ -70,7 +71,7 @@ class DiagnosticsPanel(QWidget):
     def copy_diagnostics(self) -> None:
         text = "\n".join(self.diagnostic_lines)
         QApplication.clipboard().setText(text)
-        self.append_user("Диагностика скопирована в буфер обмена.")
+        self.append_user(GUI_MESSAGES["diagnostics_copied"])
 
     def clear(self) -> None:
         self.user_lines.clear()
@@ -78,7 +79,7 @@ class DiagnosticsPanel(QWidget):
         self.warning_explanations.clear()
         self.log.clear()
         self.technical_log.clear()
-        self.details_toggle.setText("Подробности")
+        self.details_toggle.setText(GUI_MESSAGES["details"])
         self.details_toggle.setChecked(False)
 
     def _toggle_details(self, expanded: bool) -> None:

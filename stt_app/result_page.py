@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidg
 
 from .errors import GPU_OUT_OF_MEMORY, MODEL_DOWNLOAD_FAILED
 from .reporting import format_duration
+from .messages import RESULT_MESSAGES
 
 
 class ResultPage(QWidget):
@@ -22,23 +23,23 @@ class ResultPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 24, 0, 0)
         layout.setSpacing(16)
-        self.result_title = QLabel("Расшифровка готова")
+        self.result_title = QLabel(RESULT_MESSAGES["success_title"])
         self.result_title.setStyleSheet("font-size: 20px; font-weight: 600;")
         self.result_summary = QLabel()
         self.result_summary.setWordWrap(True)
-        self.open_md_btn = QPushButton("Открыть текст")
+        self.open_md_btn = QPushButton(RESULT_MESSAGES["open_text"])
         self.open_md_btn.setDefault(True)
         self.open_md_btn.clicked.connect(self.open_markdown_requested.emit)
-        self.open_dir_btn = QPushButton("Открыть папку")
+        self.open_dir_btn = QPushButton(RESULT_MESSAGES["open_folder"])
         self.open_dir_btn.clicked.connect(self.open_folder_requested.emit)
-        self.open_json_btn = QPushButton("Открыть JSON")
+        self.open_json_btn = QPushButton(RESULT_MESSAGES["open_json"])
         self.open_json_btn.clicked.connect(self.open_json_requested.emit)
-        self.new_run_btn = QPushButton("Расшифровать другую запись")
+        self.new_run_btn = QPushButton(RESULT_MESSAGES["new_run"])
         self.new_run_btn.clicked.connect(self.new_run_requested.emit)
-        self.retry_cpu_btn = QPushButton("Повторить на процессоре")
+        self.retry_cpu_btn = QPushButton(RESULT_MESSAGES["retry_cpu"])
         self.retry_cpu_btn.clicked.connect(self.retry_cpu_requested.emit)
         self.retry_cpu_btn.hide()
-        self.retry_download_btn = QPushButton("Повторить загрузку")
+        self.retry_download_btn = QPushButton(RESULT_MESSAGES["retry_download"])
         self.retry_download_btn.clicked.connect(self.retry_download_requested.emit)
         self.retry_download_btn.hide()
         result_actions = QHBoxLayout()
@@ -61,17 +62,17 @@ class ResultPage(QWidget):
         self.retry_cpu_btn.hide()
         self.retry_download_btn.hide()
         if no_speech:
-            self.result_title.setText("Речь не найдена")
-            self.result_summary.setText(
-                "Результаты сохранены, но в записи не обнаружены речевые фрагменты.")
+            self.result_title.setText(RESULT_MESSAGES["no_speech_title"])
+            self.result_summary.setText(RESULT_MESSAGES["no_speech_summary"])
             self.open_md_btn.setEnabled(False)
         else:
-            duration = (f"Запись: {format_duration(duration_sec)}. "
+            duration = (RESULT_MESSAGES["duration_summary"].format(
+                            duration=format_duration(duration_sec))
                         if duration_sec is not None else "")
-            self.result_title.setText("Расшифровка готова")
+            self.result_title.setText(RESULT_MESSAGES["success_title"])
             self.result_summary.setText(
-                f"{duration}Обработка заняла {format_duration(elapsed_sec)}. "
-                "Текстовая версия сохранена в Markdown.")
+                duration + RESULT_MESSAGES["elapsed_summary"].format(
+                    duration=format_duration(elapsed_sec)))
 
     def set_output_actions_enabled(self, markdown: bool, json_file: bool) -> None:
         self.open_md_btn.setEnabled(markdown)
@@ -84,7 +85,7 @@ class ResultPage(QWidget):
         self.set_output_actions_enabled(False, False)
 
     def show_error(self, message: str, code: str | None) -> None:
-        self.result_title.setText("Не удалось завершить распознавание")
+        self.result_title.setText(RESULT_MESSAGES["error_title"])
         self.result_summary.setText(message)
         self.retry_cpu_btn.setVisible(code == GPU_OUT_OF_MEMORY)
         self.retry_download_btn.setVisible(code == MODEL_DOWNLOAD_FAILED)

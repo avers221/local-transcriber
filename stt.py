@@ -27,7 +27,8 @@ from stt_app.errors import (
 from stt_app.model_download import MODEL_ID, MODEL_REVISION, prepare_model
 from stt_app.gigaam_progress import transcribe_with_progress
 from stt_app.export import (build_json, build_markdown, fmt_ts, output_paths_for,
-                            sanitize_name, save_outputs, segments_to_dicts)
+                             sanitize_name, save_outputs, segments_to_dicts)
+from stt_app.messages import CLI_MESSAGES
 
 
 def probe_duration(path: Path) -> float:
@@ -113,7 +114,7 @@ def _probe_audio_packet_duration(path: Path) -> float:
 def load_model(factory, report: Reporter, **kwargs):
     """Download assets separately; model construction must stay offline."""
     prepare_model(report)
-    report.emit("stage", "Файлы модели готовы. Загрузка модели в память…",
+    report.emit("stage", CLI_MESSAGES["load_model_stage"],
                 stage="model_loading")
     return factory.from_pretrained(MODEL_ID, revision=MODEL_REVISION,
                                    code_revision=MODEL_REVISION,
@@ -128,7 +129,7 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
 
     if device == "auto":
         device = "cuda" if torch.cuda.is_available() else "cpu"
-    report.emit("device", f"Устройство: {device}", device=device)
+    report.emit("device", CLI_MESSAGES["device"].format(device=device), device=device)
     if device == "cpu" and fp16:
         fp16 = False
 
@@ -144,9 +145,10 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
         if device != "cuda":
             raise
         raise AppError(GPU_OUT_OF_MEMORY) from exc
-    report.emit("log", f"Модель загружена за {format_duration(time.monotonic() - t0)}")
+    report.emit("log", CLI_MESSAGES["model_loaded"].format(
+        duration=format_duration(time.monotonic() - t0)))
 
-    report.emit("stage", "Распознавание (VAD и разбиение выполняются моделью)...",
+    report.emit("stage", CLI_MESSAGES["recognizing_stage"],
                 stage="recognizing")
     t0 = time.monotonic()
     try:
@@ -170,32 +172,31 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
 
     if elapsed:
         speed = duration / elapsed if duration else 0
-        report.emit("log", f"Распознавание выполнено за {format_duration(elapsed)} "
-                    f"({speed:.1f}x реального времени)")
+        report.emit("log", CLI_MESSAGES["transcription_done"].format(
+            duration=format_duration(elapsed), speed=speed))
     return e2e, raw, device
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(
-        description="Транскрибация аудио/видео через GigaAM-Multilingual-v2")
-    ap.add_argument("input", type=Path, help="аудио- или видеофайл")
+        description=CLI_MESSAGES["description"])
+    ap.add_argument("input", type=Path, help=CLI_MESSAGES["input_help"])
     ap.add_argument("--language", default="ru",
-                    help="язык записи: ru, en, ... или auto (по умолчанию ru; "
-                         "для лекций лучше указывать язык явно)")
+                    help=CLI_MESSAGES["language_help"])
     ap.add_argument("--device", default="auto",
                     choices=["auto", "cpu", "cuda"],
-                    help="устройство вычислений (по умолчанию auto)")
+                    help=CLI_MESSAGES["device_help"])
     ap.add_argument("--words", action="store_true",
-                    help="добавить пословные временные метки в JSON")
+                    help=CLI_MESSAGES["words_help"])
     ap.add_argument("--group-sec", type=int, default=120,
-                    help="длительность абзаца в Markdown, секунд (по умолчанию 120)")
+                    help=CLI_MESSAGES["group_sec_help"])
     ap.add_argument("--no-raw", action="store_true",
-                     help="не сохранять необработанный текст (raw) в JSON")
+                     help=CLI_MESSAGES["no_raw_help"])
     ap.add_argument("--events", action="store_true",
-                    help="события JSON Lines в stdout; диагностика в stderr")
+                    help=CLI_MESSAGES["events_help"])
     args = ap.parse_args()
     if args.group_sec <= 0:
-        ap.error("--group-sec должен быть положительным целым числом")
+        ap.error(CLI_MESSAGES["invalid_group_sec"])
     report = Reporter(args.events)
     # Third-party prints must never corrupt the machine-readable stream.
     try:
@@ -217,7 +218,7 @@ def main() -> None:
 
 def run(args, report: Reporter) -> None:
     started_at = time.monotonic()
-    report.emit("stage", "Подготовка: проверка аудиофайла…", stage="preparing")
+    report.emit("stage", CLI_MESSAGES["preparing"], stage="preparing")
 
     src = args.input.resolve()
     if not src.is_file():
@@ -226,9 +227,10 @@ def run(args, report: Reporter) -> None:
         raise AppError(INVALID_INPUT_TYPE)
 
     duration = probe_duration(src)
-    report.emit("source", f"Файл: {src.name}, длительность {fmt_ts(duration)}",
+    report.emit("source", CLI_MESSAGES["source"].format(
+                    name=src.name, duration=fmt_ts(duration)),
                 duration_sec=duration)
-    report.emit("stage", "Подготовка библиотек распознавания…", stage="initializing")
+    report.emit("stage", CLI_MESSAGES["initializing"], stage="initializing")
 
     e2e, raw, device = transcribe(src, args.language, args.device,
                                   fp16=True, words=args.words, duration=duration,
@@ -240,7 +242,7 @@ def run(args, report: Reporter) -> None:
     if not segments:
         report.emit("warning", WARNING_MESSAGES[NO_SPEECH], code=NO_SPEECH)
 
-    report.emit("stage", "Сохранение результатов…", stage="saving")
+    report.emit("stage", CLI_MESSAGES["saving"], stage="saving")
 
     json_path, md_path = output_paths_for(src)
     json_content = json.dumps(
@@ -254,8 +256,10 @@ def run(args, report: Reporter) -> None:
         raise AppError(OUTPUT_PERMISSION_DENIED) from exc
 
     elapsed = time.monotonic() - started_at
-    report.emit("log", f"Общее время выполнения: {format_duration(elapsed)}")
-    report.emit("completed", f"Результат: {json_path} и {md_path}",
+    report.emit("log", CLI_MESSAGES["total_time"].format(
+        duration=format_duration(elapsed)))
+    report.emit("completed", CLI_MESSAGES["completed"].format(
+                    json_path=json_path, md_path=md_path),
                 json_path=str(json_path), md_path=str(md_path), elapsed_sec=elapsed)
 
 
