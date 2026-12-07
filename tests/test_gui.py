@@ -115,24 +115,24 @@ class GuiTests(unittest.TestCase):
 
     def test_error_page_expands_details_without_modal_dialog(self):
         window = MainWindow()
+        message = "synthetic error detail"
         window._on_event({"v": 1, "event": "error", "code": GPU_OUT_OF_MEMORY,
-                          "message": "synthetic diagnostic"})
+                          "message": message})
         window._on_finished(1, False)
         self.assertIs(window.pages.currentWidget(), window.result_page)
-        self.assertEqual(window.result_page.result_summary.text(),
-                         "synthetic diagnostic")
+        self.assertEqual(window.result_page.result_summary.text(), message)
         self.assertTrue(window.diagnostics.details_toggle.isChecked())
         window.close()
 
     def test_recovery_actions_follow_error_code_not_message(self):
         window = MainWindow()
+        message = "synthetic wording may change"
         window._on_event({"v": 1, "event": "error", "code": GPU_OUT_OF_MEMORY,
-                          "message": "synthetic wording may change"})
+                          "message": message})
         window._on_finished(1, False)
         self.assertFalse(window.result_page.retry_cpu_btn.isHidden())
         self.assertTrue(window.result_page.retry_download_btn.isHidden())
-        self.assertEqual(window.result_page.result_summary.text(),
-                         "synthetic wording may change")
+        self.assertEqual(window.result_page.result_summary.text(), message)
         window.close()
 
     def test_error_looking_stderr_does_not_enable_code_specific_recovery(self):
@@ -147,15 +147,16 @@ class GuiTests(unittest.TestCase):
 
     def test_error_message_is_retained_after_diagnostic_log_limit(self):
         window = MainWindow()
-        window.runner.consume_stdout(
-            b'{"v":1,"event":"error","code":"future_error",'
-            b'"message":"Important error message"}\n')
+        message = "synthetic future error detail"
+        event = {"v": 1, "event": "error", "code": "future_error",
+                 "message": message}
+        window.runner.consume_stdout((json.dumps(event) + "\n").encode())
         for index in range(125):
             window.runner.consume_stdout(
                 json.dumps({"v": 1, "event": "log", "message": f"later {index}"}).encode()
                 + b"\n")
         window.runner.finished.emit(1, False)
-        self.assertEqual(window.result_page.result_summary.text(), "Important error message")
+        self.assertEqual(window.result_page.result_summary.text(), message)
         window.close()
 
     def test_failed_to_start_stops_timer_and_shows_catalog_message(self):
@@ -211,19 +212,22 @@ class GuiTests(unittest.TestCase):
         window = MainWindow()
         self.assertGreater(window.diagnostics.log.document().maximumBlockCount(), 0)
         self.assertGreater(window.diagnostics.technical_log.document().maximumBlockCount(), 0)
-        window._append_log("test diagnostic")
+        diagnostic = "synthetic diagnostic line"
+        window._append_log(diagnostic)
         window.diagnostics.copy_diagnostics()
-        self.assertIn("test diagnostic", QApplication.clipboard().text())
+        self.assertIn(diagnostic, QApplication.clipboard().text())
         window.close()
 
     def test_diagnostic_copy_does_not_duplicate_technical_lines(self):
         window = MainWindow()
-        window._append_log("User-facing status")
-        window._on_stderr_line("technical failure")
+        status = "synthetic status line"
+        diagnostic = "synthetic technical failure"
+        window._append_log(status)
+        window._on_stderr_line(diagnostic)
         window.diagnostics.copy_diagnostics()
         copied = QApplication.clipboard().text()
-        self.assertIn("User-facing status", copied)
-        self.assertEqual(copied.count("technical failure"), 1)
+        self.assertIn(status, copied)
+        self.assertEqual(copied.count(diagnostic), 1)
         window.close()
 
     def test_repeat_run_reset_clears_stale_state_and_restores_ready_view(self):
@@ -397,21 +401,23 @@ class GuiTests(unittest.TestCase):
 
     def test_fragmented_events_and_stderr(self):
         window = MainWindow()
+        json_path = "/tmp/result ☃.json"
+        md_path = "/tmp/result ☃.md"
         events = [
             {"v": 1, "event": "device", "device": "cuda", "message": "synthetic device event"},
             {"v": 1, "event": "completed", "message": "synthetic completion event",
-             "json_path": "/tmp/имя и файл.json", "md_path": "/tmp/имя и файл.md",
+             "json_path": json_path, "md_path": md_path,
              "elapsed_sec": 1.0},
         ]
         data = "\n".join(json.dumps(e, ensure_ascii=False) for e in events).encode()
         for byte in data:
             window.runner.consume_stdout(bytes([byte]))
         window.runner.consume_stdout(b"", final=True)
-        window.runner.consume_stderr("synthetic model diagnostic".encode(), final=True)
+        diagnostic = "synthetic model diagnostic"
+        window.runner.consume_stderr(diagnostic.encode(), final=True)
         self.assertTrue(window.completed)
-        self.assertEqual(window.json_path.name, "имя и файл.json")
-        self.assertIn("synthetic model diagnostic",
-                      window.diagnostics.technical_log.toPlainText())
+        self.assertEqual(window.json_path.as_posix(), json_path)
+        self.assertIn(diagnostic, window.diagnostics.technical_log.toPlainText())
         window.close()
 
     def test_invalid_known_events_do_not_reach_gui_handler(self):
@@ -482,9 +488,10 @@ class GuiTests(unittest.TestCase):
         invalid = []
         runner.event_received.connect(received.append)
         runner.invalid_event.connect(invalid.append)
-        runner.consume_stdout(
-            b'{"v":1,"event":"error","message":"legacy failure"}\n')
-        self.assertEqual(received[0]["message"], "legacy failure")
+        message = "synthetic legacy error detail"
+        runner.consume_stdout((json.dumps({"v": 1, "event": "error",
+                                           "message": message}) + "\n").encode())
+        self.assertEqual(received[0]["message"], message)
         self.assertEqual(invalid, [])
 
     def test_non_string_warning_code_is_rejected_as_invalid_event(self):
@@ -553,18 +560,19 @@ class GuiTests(unittest.TestCase):
 
     def test_output_arrives_before_process_finishes(self):
         with tempfile.TemporaryDirectory() as directory:
-            window = self._start_worker(directory, '''
+            message = "synthetic stream event"
+            window = self._start_worker(directory, f'''
 import json, time
-print(json.dumps({"v": 1, "event": "log", "message": "streaming"}), flush=True)
+print(json.dumps({{"v": 1, "event": "log", "message": {message!r}}}), flush=True)
 time.sleep(0.5)
-print(json.dumps({"v": 1, "event": "completed", "message": "done",
+print(json.dumps({{"v": 1, "event": "completed", "message": "done",
                   "json_path": "result.json", "md_path": "result.md",
-                  "elapsed_sec": 0.5}), flush=True)
+                  "elapsed_sec": 0.5}}), flush=True)
 ''')
             output = QSignalSpy(window.runner.process.readyReadStandardOutput)
             finished = QSignalSpy(window.runner.process.finished)
             self.assertTrue(output.wait(5000))
-            self.assertIn("streaming", window.diagnostics.log.toPlainText())
+            self.assertIn(message, window.diagnostics.log.toPlainText())
             self.assertEqual(len(finished), 0)
             self.assertFalse(window.ready_page.start_btn.isEnabled())
             self.assertTrue(finished.wait(5000))
@@ -653,14 +661,15 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
     def test_stderr_is_in_inline_error_and_details(self):
         with tempfile.TemporaryDirectory() as directory, \
                 patch("gui.QMessageBox.critical") as critical:
+            diagnostic = "synthetic model failure"
             window = self._start_worker(directory,
-                                        'import sys; print("model failed", file=sys.stderr); sys.exit(1)')
+                                        f'import sys; print({diagnostic!r}, file=sys.stderr); sys.exit(1)')
             finished = QSignalSpy(window.runner.process.finished)
             self.assertTrue(finished.wait(5000))
             self.assertFalse(critical.called)
             self.assertIn(GUI_MESSAGES["details"],
                           window.result_page.result_summary.text())
-            self.assertIn("model failed", window.diagnostics.technical_log.toPlainText())
+            self.assertIn(diagnostic, window.diagnostics.technical_log.toPlainText())
         self.assertEqual(window.processing_page.progress.value(), 0)
 
     def test_runner_reports_runtime_process_errors_and_stops_child(self):

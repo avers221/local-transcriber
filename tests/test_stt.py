@@ -402,7 +402,7 @@ class CliOrchestrationTests(unittest.TestCase):
 
 class SanitizeNameTests(unittest.TestCase):
     def test_long_names_are_stable_and_short_enough(self):
-        name = "Ж" * 180 + ".wav"
+        name = "é" * 180 + ".wav"
         first = sanitize_name(name)
         self.assertEqual(first, sanitize_name(name))
         self.assertLessEqual(len(first.encode("utf-8")), 180)
