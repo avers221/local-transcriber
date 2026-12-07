@@ -64,6 +64,15 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(len(cancelled), 1)
         window.close()
 
+    def test_result_page_exposes_success_presentation(self):
+        window = MainWindow()
+        page = window.result_page
+        self.assertTrue(callable(getattr(page, "show_success", None)))
+        page.show_success(duration_sec=49, elapsed_sec=12, no_speech=False)
+        self.assertEqual(page.result_title.text(), "Расшифровка готова")
+        self.assertIn("Запись: 49 с", page.result_summary.text())
+        window.close()
+
     def test_status_pages_show_stage_and_no_speech_outcome_without_dialogs(self):
         window = MainWindow()
         window.started_at = time.monotonic()
@@ -74,8 +83,8 @@ class GuiTests(unittest.TestCase):
         window.no_speech = True
         window.completed = True
         window._show_result()
-        self.assertEqual(window.result_title.text(), "Речь не найдена")
-        self.assertFalse(window.open_md_btn.isEnabled())
+        self.assertEqual(window.result_page.result_title.text(), "Речь не найдена")
+        self.assertFalse(window.result_page.open_md_btn.isEnabled())
         window.close()
 
     def test_no_speech_outcome_uses_warning_code_and_survives_other_warnings(self):
@@ -86,8 +95,8 @@ class GuiTests(unittest.TestCase):
         window._on_event({"v": 1, "event": "warning", "code": "other_warning",
                           "message": "Different wording"})
         window._show_result()
-        self.assertEqual(window.result_title.text(), "Речь не найдена")
-        self.assertFalse(window.open_md_btn.isEnabled())
+        self.assertEqual(window.result_page.result_title.text(), "Речь не найдена")
+        self.assertFalse(window.result_page.open_md_btn.isEnabled())
         window.close()
 
     def test_error_page_expands_details_without_modal_dialog(self):
@@ -96,7 +105,7 @@ class GuiTests(unittest.TestCase):
                           "message": "Не хватило памяти видеокарты"})
         window._on_finished(1, False)
         self.assertIs(window.pages.currentWidget(), window.result_page)
-        self.assertIn("памяти видеокарты", window.result_summary.text())
+        self.assertIn("памяти видеокарты", window.result_page.result_summary.text())
         self.assertTrue(window.details_toggle.isChecked())
         window.close()
 
@@ -105,18 +114,18 @@ class GuiTests(unittest.TestCase):
         window._on_event({"v": 1, "event": "error", "code": GPU_OUT_OF_MEMORY,
                           "message": "Текст может свободно измениться."})
         window._on_finished(1, False)
-        self.assertFalse(window.retry_cpu_btn.isHidden())
-        self.assertTrue(window.retry_download_btn.isHidden())
-        self.assertEqual(window.result_summary.text(), "Текст может свободно измениться.")
+        self.assertFalse(window.result_page.retry_cpu_btn.isHidden())
+        self.assertTrue(window.result_page.retry_download_btn.isHidden())
+        self.assertEqual(window.result_page.result_summary.text(), "Текст может свободно измениться.")
         window.close()
 
     def test_error_looking_stderr_does_not_enable_code_specific_recovery(self):
         window = MainWindow()
         window._on_stderr_line("CUDA out of memory")
         window._on_finished(1, False)
-        self.assertTrue(window.retry_cpu_btn.isHidden())
-        self.assertTrue(window.retry_download_btn.isHidden())
-        self.assertIn("Откройте «Подробности»", window.result_summary.text())
+        self.assertTrue(window.result_page.retry_cpu_btn.isHidden())
+        self.assertTrue(window.result_page.retry_download_btn.isHidden())
+        self.assertIn("Откройте «Подробности»", window.result_page.result_summary.text())
         window.close()
 
     def test_error_message_is_retained_after_diagnostic_log_limit(self):
@@ -129,7 +138,7 @@ class GuiTests(unittest.TestCase):
                 json.dumps({"v": 1, "event": "log", "message": f"later {index}"}).encode()
                 + b"\n")
         window.runner.finished.emit(1, False)
-        self.assertEqual(window.result_summary.text(), "Important error message")
+        self.assertEqual(window.result_page.result_summary.text(), "Important error message")
         window.close()
 
     def test_failed_to_start_stops_timer_and_shows_catalog_message(self):
@@ -137,7 +146,7 @@ class GuiTests(unittest.TestCase):
         window.timer.start()
         window._on_proc_error()
         self.assertFalse(window.timer.isActive())
-        self.assertEqual(window.result_summary.text(),
+        self.assertEqual(window.result_page.result_summary.text(),
                          "Не удалось запустить процесс распознавания.")
         window.close()
 
@@ -154,31 +163,31 @@ class GuiTests(unittest.TestCase):
                 window._on_event({"v": 1, "event": "error", "code": code,
                                   "message": "Diagnostic message"})
                 window._on_finished(1, False)
-                self.assertEqual(not window.retry_cpu_btn.isHidden(), cpu_retry)
-                self.assertEqual(not window.retry_download_btn.isHidden(), download_retry)
+                self.assertEqual(not window.result_page.retry_cpu_btn.isHidden(), cpu_retry)
+                self.assertEqual(not window.result_page.retry_download_btn.isHidden(), download_retry)
         window.close()
 
     def test_gpu_oom_exposes_explicit_cpu_retry_action(self):
         window = MainWindow()
         window._show_error("Текст", GPU_OUT_OF_MEMORY)
-        self.assertFalse(window.retry_cpu_btn.isHidden())
-        self.assertTrue(window.retry_download_btn.isHidden())
+        self.assertFalse(window.result_page.retry_cpu_btn.isHidden())
+        self.assertTrue(window.result_page.retry_download_btn.isHidden())
         window.close()
 
     def test_download_failure_exposes_explicit_retry_action(self):
         window = MainWindow()
         window._show_error("Текст", MODEL_DOWNLOAD_FAILED)
-        self.assertFalse(window.retry_download_btn.isHidden())
-        self.assertTrue(window.retry_cpu_btn.isHidden())
+        self.assertFalse(window.result_page.retry_download_btn.isHidden())
+        self.assertTrue(window.result_page.retry_cpu_btn.isHidden())
         window.close()
 
     def test_error_reset_hides_recovery_actions(self):
         window = MainWindow()
         window._show_error("Текст", GPU_OUT_OF_MEMORY)
-        self.assertFalse(window.retry_cpu_btn.isHidden())
+        self.assertFalse(window.result_page.retry_cpu_btn.isHidden())
         window._prepare_another_run()
-        self.assertTrue(window.retry_cpu_btn.isHidden())
-        self.assertTrue(window.retry_download_btn.isHidden())
+        self.assertTrue(window.result_page.retry_cpu_btn.isHidden())
+        self.assertTrue(window.result_page.retry_download_btn.isHidden())
         window.close()
 
     def test_log_widgets_are_bounded_and_diagnostic_copy_is_available(self):
@@ -285,10 +294,10 @@ class GuiTests(unittest.TestCase):
         window.completed = True
         window._show_result()
         self.assertIs(window.pages.currentWidget(), window.result_page)
-        self.assertEqual(window.open_md_btn.text(), "Открыть текст")
-        self.assertTrue(window.open_md_btn.isEnabled())
-        self.assertTrue(window.new_run_btn.isEnabled())
-        self.assertIn("Запись: 49 с", window.result_summary.text())
+        self.assertEqual(window.result_page.open_md_btn.text(), "Открыть текст")
+        self.assertTrue(window.result_page.open_md_btn.isEnabled())
+        self.assertTrue(window.result_page.new_run_btn.isEnabled())
+        self.assertIn("Запись: 49 с", window.result_page.result_summary.text())
         window.close()
 
     def test_runner_forwards_selected_processing_options(self):
@@ -591,7 +600,7 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             finished = QSignalSpy(window.runner.process.finished)
             self.assertTrue(finished.wait(5000))
             self.assertFalse(critical.called)
-            self.assertIn("Подробности", window.result_summary.text())
+            self.assertIn("Подробности", window.result_page.result_summary.text())
             self.assertIn("model failed", window.technical_log.toPlainText())
         self.assertEqual(window.processing_page.progress.value(), 0)
 

@@ -8,19 +8,19 @@ from pathlib import Path
 from PyQt6.QtCore import QUrl, QTimer, Qt
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
+    QApplication, QLabel, QMessageBox, QPlainTextEdit,
     QPushButton, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from stt_app.reporting import (InferenceEta, explain_download_warning,
-                               format_download, format_duration)
+                               format_download)
 from stt_app.transcription_runner import TranscriptionRunner
 from stt_app.errors import (
-    ERROR_MESSAGES, GPU_OUT_OF_MEMORY, MODEL_DOWNLOAD_FAILED, NO_SPEECH,
-    PROCESS_FAILED, PROCESS_START_FAILED,
+    ERROR_MESSAGES, NO_SPEECH, PROCESS_FAILED, PROCESS_START_FAILED,
 )
 from stt_app.ready_page import ReadyPage
 from stt_app.processing_page import ProcessingPage
+from stt_app.result_page import ResultPage
 
 STT_SCRIPT = Path(__file__).resolve().parent / "stt.py"
 
@@ -87,7 +87,17 @@ class MainWindow(QWidget):
         self.processing_page = ProcessingPage()
         self.processing_page.cancel_requested.connect(self.cancel)
         self.pages.addWidget(self.processing_page)
-        self._build_result_page()
+        self.result_page = ResultPage()
+        self.result_page.open_markdown_requested.connect(
+            lambda: self._open(self.md_path))
+        self.result_page.open_json_requested.connect(
+            lambda: self._open(self.json_path))
+        self.result_page.open_folder_requested.connect(self._show_in_folder)
+        self.result_page.new_run_requested.connect(self._prepare_another_run)
+        self.result_page.retry_cpu_requested.connect(self._retry_on_cpu)
+        self.result_page.retry_download_requested.connect(self._retry_download)
+        self.pages.addWidget(self.result_page)
+        self.result_page.reset()
 
         self.details_toggle = QToolButton()
         self.details_toggle.setText("Подробности")
@@ -114,46 +124,6 @@ class MainWindow(QWidget):
         self.details_panel.hide()
         root.addWidget(self.details_toggle)
         root.addWidget(self.details_panel)
-
-    def _build_result_page(self):
-        self.result_page = QWidget()
-        layout = QVBoxLayout(self.result_page)
-        layout.setContentsMargins(0, 24, 0, 0)
-        layout.setSpacing(16)
-        self.result_title = QLabel("Расшифровка готова")
-        self.result_title.setStyleSheet("font-size: 20px; font-weight: 600;")
-        self.result_summary = QLabel()
-        self.result_summary.setWordWrap(True)
-        self.open_md_btn = QPushButton("Открыть текст")
-        self.open_md_btn.setDefault(True)
-        self.open_md_btn.clicked.connect(lambda: self._open(self.md_path))
-        self.open_dir_btn = QPushButton("Открыть папку")
-        self.open_dir_btn.clicked.connect(self._show_in_folder)
-        self.open_json_btn = QPushButton("Открыть JSON")
-        self.open_json_btn.clicked.connect(lambda: self._open(self.json_path))
-        self.new_run_btn = QPushButton("Расшифровать другую запись")
-        self.new_run_btn.clicked.connect(self._prepare_another_run)
-        self.retry_cpu_btn = QPushButton("Повторить на процессоре")
-        self.retry_cpu_btn.clicked.connect(self._retry_on_cpu)
-        self.retry_cpu_btn.hide()
-        self.retry_download_btn = QPushButton("Повторить загрузку")
-        self.retry_download_btn.clicked.connect(self._retry_download)
-        self.retry_download_btn.hide()
-        result_actions = QHBoxLayout()
-        result_actions.addWidget(self.open_md_btn)
-        result_actions.addWidget(self.open_dir_btn)
-        result_actions.addWidget(self.open_json_btn)
-        recovery_actions = QHBoxLayout()
-        recovery_actions.addWidget(self.retry_cpu_btn)
-        recovery_actions.addWidget(self.retry_download_btn)
-        recovery_actions.addStretch(1)
-        layout.addWidget(self.result_title)
-        layout.addWidget(self.result_summary)
-        layout.addLayout(result_actions)
-        layout.addLayout(recovery_actions)
-        layout.addStretch(1)
-        layout.addWidget(self.new_run_btn, alignment=Qt.AlignmentFlag.AlignRight)
-        self.pages.addWidget(self.result_page)
 
     def _toggle_details(self, expanded):
         self.details_panel.setVisible(expanded)
@@ -189,6 +159,7 @@ class MainWindow(QWidget):
         self.runner.start(STT_SCRIPT, source, **self.ready_page.options)
 
     def _reset_run_state(self):
+        self.result_page.reset()
         self.log.clear()
         self.technical_log.clear()
         self.details_toggle.setText("Подробности")
@@ -208,8 +179,6 @@ class MainWindow(QWidget):
         self.last_download_log_at = 0.0
         self.last_download_file = ""
         self.waiting_notice_shown = False
-        self.retry_cpu_btn.hide()
-        self.retry_download_btn.hide()
 
     def cancel(self) -> None:
         self.timer.stop()
@@ -340,36 +309,16 @@ class MainWindow(QWidget):
 
     def _show_result(self):
         elapsed = time.monotonic() - self.started_at if self.started_at else 0
-        if self.no_speech:
-            self.result_title.setText("Речь не найдена")
-            self.result_summary.setText(
-                "Результаты сохранены, но в записи не обнаружены речевые фрагменты.")
-            self.open_md_btn.setEnabled(False)
-        else:
-            duration = (f"Запись: {format_duration(self.source_duration_sec)}. "
-                        if self.source_duration_sec is not None else "")
-            self.result_title.setText("Расшифровка готова")
-            self.result_summary.setText(
-                f"{duration}Обработка заняла {format_duration(elapsed)}. "
-                "Текстовая версия сохранена в Markdown.")
-            self.open_md_btn.setEnabled(self.md_path is not None)
-        self.open_json_btn.setEnabled(self.json_path is not None)
-        self.open_dir_btn.setEnabled(self.json_path is not None)
+        self.result_page.show_success(
+            self.source_duration_sec, elapsed, self.no_speech)
+        self.result_page.set_output_actions_enabled(
+            self.md_path is not None and not self.no_speech,
+            self.json_path is not None)
         self.pages.setCurrentWidget(self.result_page)
 
     def _show_error(self, message, code=None):
         self.last_error = message
-        self.result_title.setText("Не удалось завершить распознавание")
-        self.result_summary.setText(message)
-        self.retry_cpu_btn.hide()
-        self.retry_download_btn.hide()
-        if code == GPU_OUT_OF_MEMORY:
-            self.retry_cpu_btn.show()
-        if code == MODEL_DOWNLOAD_FAILED:
-            self.retry_download_btn.show()
-        self.open_md_btn.setEnabled(False)
-        self.open_json_btn.setEnabled(False)
-        self.open_dir_btn.setEnabled(False)
+        self.result_page.show_error(message, code)
         self.details_toggle.setChecked(True)
         self.pages.setCurrentWidget(self.result_page)
 

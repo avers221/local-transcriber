@@ -117,18 +117,18 @@ not reduce coupling.
 
 ### 4. Extract `ResultPage`
 
-- [ ] Add one failing behavior test that verifies the result page's observable
-      state for success or a code-based recovery action.
-- [ ] Move result controls, result/error rendering, and their signals into
+- [x] Add a failing success-presentation contract test; observed the assertion
+      fail because `show_success` was absent.
+- [x] Move result controls, result/error rendering, and their signals into
       `stt_app/result_page.py`.
-- [ ] Pass explicit result data (paths, duration, elapsed time, no-speech state,
+- [x] Pass explicit result data (paths, duration, elapsed time, no-speech state,
       error code/message) to the page. Continue to choose recovery actions by
       error code, never by message wording.
-- [ ] Keep filesystem opening and retry orchestration in `MainWindow`; the page
+- [x] Keep filesystem opening and retry orchestration in `MainWindow`; the page
       emits actions rather than starting a run itself.
-- [ ] Cover success, no-speech, unknown error code, GPU retry, download retry,
+- [x] Cover success, no-speech, unknown error code, GPU retry, download retry,
       disabled output actions on failure, and new-run action.
-- [ ] Run focused and full tests.
+- [x] Run focused GUI tests and the full suite.
 
 ### 5. Simplify coordinator and run lifecycle
 
