@@ -11,7 +11,10 @@ application's user-facing text or the README, which remain Russian.
 **Commits:** after each implemented feature, create a commit. Do not push;
 the user pushes to the remote manually.
 
-Does not bring paths from the local environment into the project
+Does not bring paths from the local environment into the project.
+
+Don’t change the plan. If a plan has been written out, do not alter its 
+points while you are carrying out the tasks.
 
 ## What this is
 
