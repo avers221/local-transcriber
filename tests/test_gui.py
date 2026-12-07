@@ -37,7 +37,8 @@ class GuiTests(unittest.TestCase):
         window = MainWindow()
         self.assertEqual(window.pages.count(), 3)
         self.assertIs(window.pages.currentWidget(), window.ready_page)
-        self.assertTrue(window.drop_area.acceptDrops())
+        self.assertTrue(hasattr(window.ready_page, "selected_source"))
+        self.assertTrue(window.ready_page.drop_target.acceptDrops())
         self.assertFalse(window.details_panel.isVisible())
         self.assertEqual(window.windowTitle(), "Транскрибация аудио и видео")
         window.close()
@@ -195,16 +196,21 @@ class GuiTests(unittest.TestCase):
 
     def test_advanced_settings_default_to_existing_cli_behavior(self):
         window = MainWindow()
-        self.assertEqual(window.language_combo.currentData(), "ru")
-        self.assertEqual(window.device_combo.currentData(), "auto")
-        self.assertFalse(window.words_checkbox.isChecked())
-        self.assertEqual(window.group_sec_spin.value(), 120)
-        self.assertTrue(window.raw_checkbox.isChecked())
-        self.assertFalse(window.advanced_panel.isVisible())
-        self.assertEqual(window.language_combo.count(), 22)
-        from gui import LANGUAGES
-        self.assertEqual({window.language_combo.itemData(i)
-                          for i in range(window.language_combo.count())},
+        page = window.ready_page
+        self.assertEqual(page.language_combo.currentData(), "ru")
+        self.assertEqual(page.device_combo.currentData(), "auto")
+        self.assertFalse(page.words_checkbox.isChecked())
+        self.assertEqual(page.group_sec_spin.value(), 120)
+        self.assertTrue(page.raw_checkbox.isChecked())
+        self.assertEqual(page.options, {
+            "language": "ru", "device": "auto", "words": False,
+            "group_sec": 120, "no_raw": False,
+        })
+        self.assertFalse(page.advanced_panel.isVisible())
+        self.assertEqual(page.language_combo.count(), 22)
+        from stt_app.ready_page import LANGUAGES
+        self.assertEqual({page.language_combo.itemData(i)
+                          for i in range(page.language_combo.count())},
                          {code for code, _label in LANGUAGES})
         window.close()
 
@@ -215,14 +221,15 @@ class GuiTests(unittest.TestCase):
             transcript = Path(directory) / "lecture.md"
             transcript.touch()
             window = MainWindow()
-            self.assertTrue(window.set_selected_file(str(audio)))
-            self.assertIn(audio.name, window.selected_file_label.text())
-            self.assertEqual(window.file_edit.text(), str(audio))
-            self.assertFalse(window.drop_area.isHidden())
-            self.assertIn("другой", window.drop_area.title.text())
-            self.assertFalse(window.choose_another_btn.isHidden())
-            self.assertFalse(window.set_selected_file(str(transcript)))
-            self.assertIn("аудио- или видеофайл", window.status.text())
+            page = window.ready_page
+            self.assertTrue(page.set_selected_file(str(audio)))
+            self.assertIn(audio.name, page.selected_file_label.text())
+            self.assertEqual(page.selected_source, audio)
+            self.assertFalse(page.drop_target.isHidden())
+            self.assertIn("другой", page.drop_target.title.text())
+            self.assertFalse(page.choose_another_btn.isHidden())
+            self.assertFalse(page.set_selected_file(str(transcript)))
+            self.assertIn("аудио- или видеофайл", page.status.text())
             window.close()
 
     def test_drop_replaces_selected_file_after_returning_to_ready_page(self):
@@ -235,17 +242,17 @@ class GuiTests(unittest.TestCase):
             first.touch()
             second.touch()
             window = MainWindow()
-            self.assertTrue(window.set_selected_file(str(first)))
+            self.assertTrue(window.ready_page.set_selected_file(str(first)))
             window._prepare_another_run()
             mime = QMimeData()
             mime.setUrls([QUrl.fromLocalFile(str(second))])
             drop = QDropEvent(
-                QPointF(window.drop_area.rect().center()), Qt.DropAction.CopyAction,
+                QPointF(window.ready_page.drop_target.rect().center()), Qt.DropAction.CopyAction,
                 mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
-            window.drop_area.dropEvent(drop)
+            window.ready_page.drop_target.dropEvent(drop)
             self.assertTrue(drop.isAccepted())
-            self.assertEqual(Path(window.file_edit.text()), second)
-            self.assertIn(second.name, window.selected_file_label.text())
+            self.assertEqual(window.ready_page.selected_source, second)
+            self.assertIn(second.name, window.ready_page.selected_file_label.text())
             window.close()
 
     def test_result_state_prioritizes_readable_text_and_supports_new_run(self):
@@ -440,7 +447,7 @@ class GuiTests(unittest.TestCase):
                           "downloaded_bytes": 100, "total_bytes": None,
                           "bytes_per_sec": 0})
         self.assertEqual(window.progress.maximum(), 0)
-        self.assertNotIn("Осталось", window.status.text())
+        self.assertNotIn("Осталось", window.ready_page.status.text())
         window.close()
 
     def _start_worker(self, directory, script):
@@ -449,7 +456,7 @@ class GuiTests(unittest.TestCase):
         source = Path(directory) / "input.wav"
         source.touch()
         window = MainWindow()
-        window.file_edit.setText(str(source))
+        self.assertTrue(window.ready_page.set_selected_file(str(source)))
         with patch("gui.STT_SCRIPT", worker):
             window.start()
         self.addCleanup(window.close)
@@ -470,10 +477,10 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             self.assertTrue(output.wait(5000))
             self.assertIn("streaming", window.log.toPlainText())
             self.assertEqual(len(finished), 0)
-            self.assertFalse(window.start_btn.isEnabled())
+            self.assertFalse(window.ready_page.start_btn.isEnabled())
             self.assertTrue(finished.wait(5000))
             self.assertTrue(window.completed)
-            self.assertTrue(window.start_btn.isEnabled())
+            self.assertTrue(window.ready_page.start_btn.isEnabled())
             self.assertEqual(window.progress.value(), 100)
 
     def test_start_passes_gui_settings_and_switches_to_processing_page(self):
@@ -481,12 +488,13 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             source = Path(directory) / "lecture.wav"
             source.touch()
             window = MainWindow()
-            window.set_selected_file(str(source))
-            window.language_combo.setCurrentIndex(window.language_combo.findData("fr"))
-            window.device_combo.setCurrentIndex(window.device_combo.findData("cuda"))
-            window.words_checkbox.setChecked(True)
-            window.group_sec_spin.setValue(90)
-            window.raw_checkbox.setChecked(False)
+            page = window.ready_page
+            page.set_selected_file(str(source))
+            page.language_combo.setCurrentIndex(page.language_combo.findData("fr"))
+            page.device_combo.setCurrentIndex(page.device_combo.findData("cuda"))
+            page.words_checkbox.setChecked(True)
+            page.group_sec_spin.setValue(90)
+            page.raw_checkbox.setChecked(False)
             with patch("gui.STT_SCRIPT", Path(directory) / "fake-stt.py"):
                 window.start()
             self.addCleanup(window.close)
@@ -496,6 +504,22 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
                 "--words", "--no-raw",
             ])
             window.runner.stop()
+
+    def test_start_revalidates_selected_file_before_launch(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("gui.QMessageBox.warning") as warning:
+            source = Path(directory) / "removed.wav"
+            source.touch()
+            window = MainWindow()
+            self.assertTrue(window.ready_page.set_selected_file(str(source)))
+            source.unlink()
+            with patch.object(window.runner, "start") as runner_start:
+                window.start()
+            runner_start.assert_not_called()
+            warning.assert_called_once()
+            self.assertIn("Файл не найден", warning.call_args.args[2])
+            self.assertIs(window.pages.currentWidget(), window.ready_page)
+            window.close()
 
     def test_drop_area_accepts_supported_existing_files(self):
         from PyQt6.QtCore import QMimeData, QUrl
@@ -509,16 +533,16 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             mime = QMimeData()
             mime.setUrls([QUrl.fromLocalFile(str(source))])
             enter = QDragEnterEvent(
-                window.drop_area.rect().center(), Qt.DropAction.CopyAction, mime,
+                window.ready_page.drop_target.rect().center(), Qt.DropAction.CopyAction, mime,
                 Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
-            window.drop_area.dragEnterEvent(enter)
+            window.ready_page.drop_target.dragEnterEvent(enter)
             self.assertTrue(enter.isAccepted())
             drop = QDropEvent(
-                QPointF(window.drop_area.rect().center()), Qt.DropAction.CopyAction,
+                QPointF(window.ready_page.drop_target.rect().center()), Qt.DropAction.CopyAction,
                 mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
-            window.drop_area.dropEvent(drop)
+            window.ready_page.drop_target.dropEvent(drop)
             self.assertTrue(drop.isAccepted())
-            self.assertEqual(Path(window.file_edit.text()), source)
+            self.assertEqual(window.ready_page.selected_source, source)
             window.close()
 
     def test_cancel_does_not_show_error_dialog(self):
@@ -529,11 +553,11 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             finished = QSignalSpy(window.runner.process.finished)
             self.assertTrue(started.wait(5000))
             window.cancel()
-            self.assertFalse(window.start_btn.isEnabled())
+            self.assertFalse(window.ready_page.start_btn.isEnabled())
             self.assertTrue(finished.wait(5000))
             self.assertFalse(critical.called)
             self.assertIn("отменена", window.stage_description.text())
-            self.assertTrue(window.start_btn.isEnabled())
+            self.assertTrue(window.ready_page.start_btn.isEnabled())
 
     def test_stderr_is_in_inline_error_and_details(self):
         with tempfile.TemporaryDirectory() as directory, \
@@ -590,7 +614,7 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             source.touch()
             worker.write_text("import time; time.sleep(30)", encoding="utf-8")
             window = MainWindow()
-            window.file_edit.setText(str(source))
+            self.assertTrue(window.ready_page.set_selected_file(str(source)))
             with patch("gui.STT_SCRIPT", worker):
                 window.start()
             process = window.runner.process

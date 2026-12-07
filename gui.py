@@ -8,9 +8,9 @@ from pathlib import Path
 from PyQt6.QtCore import QUrl, QTimer, Qt
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
-    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar,
-    QPushButton, QSpinBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
+    QApplication, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
+    QProgressBar, QPushButton, QStackedWidget, QToolButton, QVBoxLayout,
+    QWidget,
 )
 
 from stt_app.reporting import (InferenceEta, explain_download_warning,
@@ -20,55 +20,9 @@ from stt_app.errors import (
     ERROR_MESSAGES, GPU_OUT_OF_MEMORY, MODEL_DOWNLOAD_FAILED, NO_SPEECH,
     PROCESS_FAILED, PROCESS_START_FAILED,
 )
+from stt_app.ready_page import ReadyPage
 
 STT_SCRIPT = Path(__file__).resolve().parent / "stt.py"
-FILE_FILTER = (
-    "Аудио и видео (*.mp4 *.mkv *.mov *.webm *.avi *.wav *.mp3 *.flac "
-    "*.m4a *.ogg *.aac *.opus *.wma);;Все файлы (*)"
-)
-LANGUAGES = (
-    ("ru", "Русский"), ("en", "Английский"), ("kk", "Казахский"),
-    ("ky", "Киргизский"), ("uz", "Узбекский"), ("be", "Белорусский"),
-    ("fr", "Французский"), ("es", "Испанский"), ("ba", "Башкирский"),
-    ("ka", "Грузинский"), ("hy", "Армянский"), ("ro", "Румынский"),
-    ("tk", "Туркменский"), ("az", "Азербайджанский"), ("tg", "Таджикский"),
-    ("de", "Немецкий"), ("it", "Итальянский"), ("nl", "Нидерландский"),
-    ("pl", "Польский"), ("pt", "Португальский"), ("tt", "Татарский"),
-    ("auto", "Определить автоматически"),
-)
-
-
-class DropArea(QFrame):
-    """A simple accessible drop target; validation is owned by its parent."""
-
-    def __init__(self, on_drop, parent=None):
-        super().__init__(parent)
-        self.setAcceptDrops(True)
-        self.setFrameShape(QFrame.Shape.StyledPanel)
-        self.setObjectName("dropArea")
-        self.on_drop = on_drop
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(8)
-        self.title = QLabel("Перетащите аудио- или видеофайл сюда")
-        self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.title.setWordWrap(True)
-        layout.addWidget(self.title)
-
-    def dragEnterEvent(self, event):
-        if event.mimeData().hasUrls() and any(url.isLocalFile()
-                                              for url in event.mimeData().urls()):
-            event.acceptProposedAction()
-        else:
-            event.ignore()
-
-    def dropEvent(self, event):
-        local_files = [url.toLocalFile() for url in event.mimeData().urls()
-                       if url.isLocalFile()]
-        if local_files and self.on_drop(local_files[0]):
-            event.acceptProposedAction()
-        else:
-            event.ignore()
 
 
 class MainWindow(QWidget):
@@ -127,7 +81,9 @@ class MainWindow(QWidget):
 
         self.pages = QStackedWidget()
         root.addWidget(self.pages, stretch=1)
-        self._build_ready_page()
+        self.ready_page = ReadyPage()
+        self.ready_page.start_requested.connect(self.start)
+        self.pages.addWidget(self.ready_page)
         self._build_processing_page()
         self._build_result_page()
 
@@ -156,88 +112,6 @@ class MainWindow(QWidget):
         self.details_panel.hide()
         root.addWidget(self.details_toggle)
         root.addWidget(self.details_panel)
-
-    def _build_ready_page(self):
-        self.ready_page = QWidget()
-        layout = QVBoxLayout(self.ready_page)
-        layout.setContentsMargins(0, 12, 0, 0)
-        layout.setSpacing(16)
-
-        self.drop_area = DropArea(self.set_selected_file)
-        self.drop_area.setMinimumHeight(130)
-        layout.addWidget(self.drop_area)
-
-        self.file_edit = QLineEdit()
-        self.file_edit.setPlaceholderText("Путь к аудио- или видеофайлу…")
-        self.file_edit.textChanged.connect(self._on_path_edited)
-        self.file_edit.returnPressed.connect(self._select_typed_file)
-        self.browse_btn = QPushButton("Выбрать файл…")
-        self.browse_btn.clicked.connect(self.pick_file)
-        self.selected_file_label = QLabel()
-        self.selected_file_label.setWordWrap(True)
-        self.selected_file_label.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.choose_another_btn = QPushButton("Выбрать другой файл…")
-        self.choose_another_btn.clicked.connect(self.pick_file)
-        self.choose_another_btn.hide()
-        file_row = QHBoxLayout()
-        file_row.addWidget(self.selected_file_label, stretch=1)
-        file_row.addWidget(self.browse_btn)
-        file_row.addWidget(self.choose_another_btn)
-        layout.addLayout(file_row)
-
-        settings = QGridLayout()
-        settings.setHorizontalSpacing(12)
-        settings.setVerticalSpacing(10)
-        self.language_combo = QComboBox()
-        for code, label in LANGUAGES:
-            self.language_combo.addItem(label, code)
-        self.language_combo.setToolTip(
-            "Если язык записи известен, выберите его явно для лучшего результата.")
-        self.device_combo = QComboBox()
-        for code, label in (("auto", "Автоматически"), ("cpu", "Процессор"),
-                            ("cuda", "Видеокарта NVIDIA")):
-            self.device_combo.addItem(label, code)
-        settings.addWidget(QLabel("Язык записи:"), 0, 0)
-        settings.addWidget(self.language_combo, 0, 1)
-        settings.addWidget(QLabel("Устройство:"), 0, 2)
-        settings.addWidget(self.device_combo, 0, 3)
-        layout.addLayout(settings)
-
-        self.advanced_toggle = QToolButton()
-        self.advanced_toggle.setText("Дополнительные настройки")
-        self.advanced_toggle.setCheckable(True)
-        self.advanced_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.advanced_toggle.setArrowType(Qt.ArrowType.RightArrow)
-        self.advanced_toggle.toggled.connect(self._toggle_advanced)
-        layout.addWidget(self.advanced_toggle)
-
-        self.advanced_panel = QWidget()
-        advanced = QGridLayout(self.advanced_panel)
-        advanced.setContentsMargins(0, 0, 0, 0)
-        self.words_checkbox = QCheckBox("Пословные временные метки")
-        self.group_sec_spin = QSpinBox()
-        self.group_sec_spin.setRange(1, 3600)
-        self.group_sec_spin.setValue(120)
-        self.raw_checkbox = QCheckBox("Сохранять необработанный текст")
-        self.raw_checkbox.setChecked(True)
-        self.group_sec_spin.setToolTip("Длительность абзаца в Markdown, секунд")
-        advanced.addWidget(self.words_checkbox, 0, 0, 1, 2)
-        advanced.addWidget(QLabel("Абзац в Markdown, секунд:"), 1, 0)
-        advanced.addWidget(self.group_sec_spin, 1, 1)
-        advanced.addWidget(self.raw_checkbox, 2, 0, 1, 2)
-        self.advanced_panel.hide()
-        layout.addWidget(self.advanced_panel)
-
-        self.status = QLabel("Выберите запись или перетащите её в окно.")
-        self.status.setWordWrap(True)
-        self.start_btn = QPushButton("Распознать")
-        self.start_btn.setDefault(True)
-        self.start_btn.clicked.connect(self.start)
-        layout.addWidget(self.status)
-        layout.addStretch(1)
-        layout.addWidget(self.start_btn, alignment=Qt.AlignmentFlag.AlignRight)
-        self.pages.addWidget(self.ready_page)
 
     def _build_processing_page(self):
         self.processing_page = QWidget()
@@ -312,11 +186,6 @@ class MainWindow(QWidget):
         layout.addWidget(self.new_run_btn, alignment=Qt.AlignmentFlag.AlignRight)
         self.pages.addWidget(self.result_page)
 
-    def _toggle_advanced(self, expanded):
-        self.advanced_panel.setVisible(expanded)
-        self.advanced_toggle.setArrowType(
-            Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
-
     def _toggle_details(self, expanded):
         self.details_panel.setVisible(expanded)
         self.details_toggle.setArrowType(
@@ -330,66 +199,26 @@ class MainWindow(QWidget):
         QApplication.clipboard().setText(text)
         self._append_log("Диагностика скопирована в буфер обмена.")
 
-    def set_selected_file(self, raw: str) -> bool:
-        path = Path(raw).expanduser()
-        if not path.is_file():
-            self.status.setText(f"Файл не найден: {raw}")
-            return False
-        if path.suffix.lower() in (".json", ".md"):
-            self.status.setText("Выберите аудио- или видеофайл, не JSON/Markdown.")
-            return False
-        self.file_edit.setText(str(path))
-        self.selected_file_label.setText(f"♫  {path.name}\n{path.parent}")
-        self.drop_area.show()
-        self.drop_area.title.setText("Перетащите другой аудио- или видеофайл сюда")
-        self.drop_area.setMinimumHeight(64)
-        self.browse_btn.hide()
-        self.choose_another_btn.show()
-        self.status.setText("Файл выбран. Проверьте язык и нажмите «Распознать».")
-        return True
-
-    def _on_path_edited(self, value):
-        if not value.strip():
-            self.selected_file_label.clear()
-            self.drop_area.title.setText("Перетащите аудио- или видеофайл сюда")
-            self.drop_area.setMinimumHeight(130)
-            self.drop_area.show()
-            self.browse_btn.show()
-            self.choose_another_btn.hide()
-
-    def _select_typed_file(self):
-        self.set_selected_file(self.file_edit.text().strip())
-
-    def pick_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Выбрать файл", "", FILE_FILTER)
-        if path:
-            self.set_selected_file(path)
-
     def start(self) -> None:
-        raw = self.file_edit.text().strip()
-        if not raw or not self.set_selected_file(raw):
+        source = self.ready_page.selected_source
+        if source is None or not source.is_file():
+            message = (f"Файл не найден: {source}" if source is not None
+                       else "Выберите аудио- или видеофайл.")
             QMessageBox.warning(self, "Неверный файл",
-                                self.status.text() or "Выберите аудио- или видеофайл.")
+                                message)
             return
 
         self._reset_run_state()
-        source = Path(raw).expanduser()
         self.processing_file_label.setText(source.name)
         self.stage_title.setText("Подготовка записи")
         self.stage_description.setText("Проверяем файл и готовим модель.")
         self.progress.setRange(0, 0)
         self.pages.setCurrentWidget(self.processing_page)
-        self._set_running(True)
+        self.ready_page.set_running(True)
         self.started_at = self.last_message_at = time.monotonic()
         self.stage_message = "Подготовка записи"
         self.timer.start()
-        self.runner.start(
-            STT_SCRIPT, source, self.language_combo.currentData(),
-            device=self.device_combo.currentData(),
-            words=self.words_checkbox.isChecked(),
-            group_sec=self.group_sec_spin.value(),
-            no_raw=not self.raw_checkbox.isChecked(),
-        )
+        self.runner.start(STT_SCRIPT, source, **self.ready_page.options)
 
     def _reset_run_state(self):
         self.log.clear()
@@ -466,7 +295,7 @@ class MainWindow(QWidget):
         self.last_message_at = time.monotonic()
         text = format_download(event)
         self.stage_title.setText("Скачивание модели")
-        self.status.setText(text)
+        self.ready_page.status.setText(text)
         self.stage_description.setText(
             "При первой необходимости скачивается около 1,6 ГБ файлов модели, "
             "которые останутся в локальном кэше. При полном кэше можно работать "
@@ -523,7 +352,7 @@ class MainWindow(QWidget):
             f"{estimate}\nОбработано речи: "
             f"{format_duration(state['processed_audio_sec'])} из "
             f"{format_duration(state['total_audio_sec'])}.")
-        self.status.setText(self.stage_description.text())
+        self.ready_page.status.setText(self.stage_description.text())
 
     def _handle_stage(self, event):
         self.download_event = None
@@ -541,7 +370,7 @@ class MainWindow(QWidget):
         title, description = messages.get(stage, (self.stage_message, "Обработка продолжается."))
         self.stage_title.setText(title)
         self.stage_description.setText(description)
-        self.status.setText(description)
+        self.ready_page.status.setText(description)
         if stage == "recognizing":
             self.inference_state = None
             self.inference_eta = InferenceEta()
@@ -604,7 +433,8 @@ class MainWindow(QWidget):
         self.pages.setCurrentWidget(self.result_page)
 
     def _retry_on_cpu(self):
-        self.device_combo.setCurrentIndex(self.device_combo.findData("cpu"))
+        self.ready_page.device_combo.setCurrentIndex(
+            self.ready_page.device_combo.findData("cpu"))
         self._prepare_another_run()
         self.start()
 
@@ -620,8 +450,9 @@ class MainWindow(QWidget):
         self.progress.setValue(0)
         if cancelled:
             self.pages.setCurrentWidget(self.ready_page)
-            self.status.setText("Обработка отменена. Частичный результат не сохраняется.")
-            self.stage_description.setText(self.status.text())
+            self.ready_page.status.setText(
+                "Обработка отменена. Частичный результат не сохраняется.")
+            self.stage_description.setText(self.ready_page.status.text())
             return
         if code != 0 or not self.completed:
             message = self.error_message or ERROR_MESSAGES[PROCESS_FAILED]
@@ -641,19 +472,13 @@ class MainWindow(QWidget):
         self._on_stderr_line(f"Ошибка процесса QProcess: {error}")
 
     def _set_running(self, running: bool) -> None:
-        for widget in (self.file_edit, self.browse_btn, self.choose_another_btn,
-                       self.drop_area,
-                       self.language_combo,
-                       self.device_combo, self.advanced_toggle, self.start_btn,
-                       self.words_checkbox, self.group_sec_spin,
-                       self.raw_checkbox):
-            widget.setEnabled(not running)
+        self.ready_page.set_running(running)
         self.cancel_btn.setEnabled(running)
 
     def _prepare_another_run(self):
         self._reset_run_state()
         self.pages.setCurrentWidget(self.ready_page)
-        self.status.setText("Выберите запись или перетащите её в окно.")
+        self.ready_page.status.setText("Выберите запись или перетащите её в окно.")
         self.progress.setValue(0)
 
     def _open(self, path: Path | None) -> None:
