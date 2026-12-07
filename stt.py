@@ -21,11 +21,13 @@ from pathlib import Path
 from core.reporting import Reporter, format_duration
 from core.errors import (
     AppError, AUDIO_READ_FAILED, ERROR_MESSAGES, GPU_OUT_OF_MEMORY,
-    INPUT_NOT_FOUND, INVALID_INPUT_TYPE, MEDIA_TOOLS_MISSING, NO_AUDIO_STREAM,
-    NO_SPEECH, OUTPUT_PERMISSION_DENIED, UNEXPECTED_ERROR, WARNING_MESSAGES,
+    INPUT_NOT_FOUND, INVALID_INPUT_TYPE, MEDIA_TOOLS_MISSING, MODEL_UNAVAILABLE,
+    NO_AUDIO_STREAM, NO_SPEECH, OUTPUT_PERMISSION_DENIED, UNEXPECTED_ERROR,
+    WARNING_MESSAGES,
 )
 from models.model_download import MODEL_ID, MODEL_REVISION, prepare_model
 from models.gigaam_progress import transcribe_with_progress
+from models.registry import DEFAULT_MODEL, get_model, known_models
 from core.export import (build_json, build_markdown, fmt_ts, output_paths_for,
                          sanitize_name, save_outputs, segments_to_dicts)
 from core.messages import CLI_MESSAGES
@@ -177,12 +179,26 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
     return e2e, raw, device
 
 
-def main() -> None:
+def require_available_model(name: str) -> None:
+    """--model must name a registered backend whose assets are already local.
+
+    The code is deliberately generic: the CLI reports an unusable model, not
+    a diagnosis of one particular backend.
+    """
+    backend = get_model(name)
+    if backend is None or not backend.is_available():
+        raise AppError(MODEL_UNAVAILABLE, name=name)
+
+
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description=CLI_MESSAGES["description"])
     ap.add_argument("input", type=Path, help=CLI_MESSAGES["input_help"])
     ap.add_argument("--language", default="ru",
                     help=CLI_MESSAGES["language_help"])
+    ap.add_argument("--model", default=DEFAULT_MODEL,
+                    choices=[model.NAME for model in known_models()],
+                    help=CLI_MESSAGES["model_help"])
     ap.add_argument("--device", default="auto",
                     choices=["auto", "cpu", "cuda"],
                     help=CLI_MESSAGES["device_help"])
@@ -194,6 +210,11 @@ def main() -> None:
                      help=CLI_MESSAGES["no_raw_help"])
     ap.add_argument("--events", action="store_true",
                     help=CLI_MESSAGES["events_help"])
+    return ap
+
+
+def main() -> None:
+    ap = build_parser()
     args = ap.parse_args()
     if args.group_sec <= 0:
         ap.error(CLI_MESSAGES["invalid_group_sec"])
@@ -201,6 +222,8 @@ def main() -> None:
     # Third-party prints must never corrupt the machine-readable stream.
     try:
         with redirect_stdout(sys.stderr if args.events else sys.stdout):
+            # Callers that build args by hand may omit optional flags.
+            require_available_model(getattr(args, "model", DEFAULT_MODEL))
             run(args, report)
     except (Exception, SystemExit) as exc:
         code = exc.code if isinstance(exc, AppError) else UNEXPECTED_ERROR

@@ -7,6 +7,7 @@ NO_AUDIO_STREAM = "no_audio_stream"
 AUDIO_READ_FAILED = "audio_read_failed"
 GPU_OUT_OF_MEMORY = "gpu_out_of_memory"
 MODEL_DOWNLOAD_FAILED = "model_download_failed"
+MODEL_UNAVAILABLE = "model_unavailable"
 OUTPUT_PERMISSION_DENIED = "output_permission_denied"
 UNEXPECTED_ERROR = "unexpected_error"
 PROCESS_START_FAILED = "process_start_failed"
@@ -22,6 +23,7 @@ ERROR_MESSAGES = {
     AUDIO_READ_FAILED: "Не удалось прочитать аудио в выбранном файле.",
     GPU_OUT_OF_MEMORY: "Не хватило памяти видеокарты.",
     MODEL_DOWNLOAD_FAILED: "Не удалось скачать файл модели {filename}. Проверьте подключение и свободное место.",
+    MODEL_UNAVAILABLE: "Модель {name} недоступна: её файлы не найдены в локальном кэше. Скачайте их командой «python stt.py --fetch-model {name}».",
     OUTPUT_PERMISSION_DENIED: "Нет доступа для сохранения результата.",
     UNEXPECTED_ERROR: "Процесс завершился с непредвиденной ошибкой.",
     PROCESS_START_FAILED: "Не удалось запустить процесс распознавания.",

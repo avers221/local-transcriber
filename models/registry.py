@@ -14,6 +14,16 @@ BACKENDS = (gigaam,)
 DEFAULT_MODEL = gigaam.NAME
 
 
+def known_models() -> tuple:
+    """Every registered backend, usable or not (the --model choices)."""
+    return tuple(BACKENDS)
+
+
+def get_model(name: str):
+    """Return the registered backend for ``name``, or None."""
+    return next((backend for backend in BACKENDS if backend.NAME == name), None)
+
+
 def available_models() -> tuple:
     """Backends whose assets are present locally, in registration order."""
     return tuple(backend for backend in BACKENDS if backend.is_available())

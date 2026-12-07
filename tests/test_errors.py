@@ -16,6 +16,7 @@ class ErrorCatalogTests(unittest.TestCase):
             "audio_read_failed",
             "gpu_out_of_memory",
             "model_download_failed",
+            "model_unavailable",
             "output_permission_denied",
             "unexpected_error",
             "process_start_failed",
@@ -27,6 +28,7 @@ class ErrorCatalogTests(unittest.TestCase):
         contexts = {
             "input_not_found": {"path": "input.wav"},
             "model_download_failed": {"filename": "model.safetensors"},
+            "model_unavailable": {"name": "whisper"},
         }
         for code, message in ERROR_MESSAGES.items():
             with self.subTest(code=code):

@@ -9,6 +9,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import stt
+from models import gigaam, registry
 from models.model_download import MODEL_REVISION
 from core.errors import (
     AppError, AUDIO_READ_FAILED, ERROR_MESSAGES, INPUT_NOT_FOUND,
@@ -398,6 +400,28 @@ class CliOrchestrationTests(unittest.TestCase):
                 transcribe_with_progress(FakeModel(), Path("audio"), "ru", False,
                                          Reporter(True, io.StringIO()))
         self.assertIs(module._segment_audio_file, original_segmenter)
+
+
+class ModelFlagTests(unittest.TestCase):
+    def test_model_flag_is_parsed_from_the_registry(self):
+        ghost = types.SimpleNamespace(NAME="ghost", is_available=lambda: False)
+        with patch.object(registry, "BACKENDS", (gigaam, ghost)):
+            parser = stt.build_parser()
+            self.assertEqual(parser.parse_args(["lecture.wav"]).model, "gigaam")
+            self.assertEqual(
+                parser.parse_args(["lecture.wav", "--model", "ghost"]).model,
+                "ghost")
+            with patch("sys.stderr", io.StringIO()), \
+                    self.assertRaises(SystemExit):
+                parser.parse_args(["lecture.wav", "--model", "missing"])
+
+    def test_model_without_local_assets_is_refused_with_a_stable_code(self):
+        ghost = types.SimpleNamespace(NAME="ghost", is_available=lambda: False)
+        with patch.object(registry, "BACKENDS", (gigaam, ghost)):
+            with self.assertRaises(AppError) as raised:
+                stt.require_available_model("ghost")
+        self.assertEqual(raised.exception.code, "model_unavailable")
+        self.assertIn("ghost", str(raised.exception))
 
 
 class SanitizeNameTests(unittest.TestCase):
