@@ -43,12 +43,34 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(window.windowTitle(), "Транскрибация аудио и видео")
         window.close()
 
+    def test_processing_page_exposes_stage_presentation(self):
+        window = MainWindow()
+        page = window.processing_page
+        self.assertTrue(callable(getattr(page, "show_stage", None)))
+        page.show_stage("Поиск речи в записи", "Определяем речевые фрагменты.")
+        self.assertEqual(page.stage_title.text(), "Поиск речи в записи")
+        self.assertEqual(page.stage_description.text(), "Определяем речевые фрагменты.")
+        window.close()
+
+    def test_processing_page_renders_elapsed_waiting_and_cancel_action(self):
+        window = MainWindow()
+        page = window.processing_page
+        cancelled = QSignalSpy(page.cancel_requested)
+        page.set_elapsed(65)
+        page.show_waiting_notice()
+        self.assertEqual(page.elapsed_label.text(), "Прошло: 1 мин 5 с")
+        self.assertIn("Ожидаем данные сервера", page.stage_description.text())
+        page.cancel_btn.click()
+        self.assertEqual(len(cancelled), 1)
+        window.close()
+
     def test_status_pages_show_stage_and_no_speech_outcome_without_dialogs(self):
         window = MainWindow()
         window.started_at = time.monotonic()
         window._handle_stage({"stage": "recognizing", "message": "VAD"})
-        self.assertIn("Поиск речи", window.stage_title.text())
-        self.assertIn("процент пока недоступен", window.stage_description.text())
+        self.assertIn("Поиск речи", window.processing_page.stage_title.text())
+        self.assertIn("процент пока недоступен",
+                      window.processing_page.stage_description.text())
         window.no_speech = True
         window.completed = True
         window._show_result()
@@ -305,10 +327,11 @@ class GuiTests(unittest.TestCase):
                           "processed_segments": 30, "total_segments": 100,
                           "processed_audio_sec": 5000, "total_audio_sec": 10000,
                           "batches": 3, "message": "batch"})
-        self.assertEqual(window.progress.maximum(), 100)
-        self.assertEqual(window.progress.value(), 50)
-        self.assertIn("Осталось примерно 25 с", window.stage_description.text())
-        self.assertNotIn("фрагмент", window.stage_description.text().lower())
+        page = window.processing_page
+        self.assertEqual(page.progress.maximum(), 100)
+        self.assertEqual(page.progress.value(), 50)
+        self.assertIn("Осталось примерно 25 с", page.stage_description.text())
+        self.assertNotIn("фрагмент", page.stage_description.text().lower())
         self.assertNotIn("фрагмент", window.log.toPlainText().lower())
         self.assertNotIn("Ориентировочное время", window.log.toPlainText())
         window.close()
@@ -430,15 +453,16 @@ class GuiTests(unittest.TestCase):
                           "downloaded_bytes": 25_000_000, "total_bytes": 100_000_000,
                           "bytes_per_sec": 1_000_000})
         window._tick()
-        self.assertEqual(window.progress.value(), 25)
-        self.assertIn("25.0 МБ из 100.0 МБ", window.stage_description.text())
-        self.assertIn("около 1,6 ГБ", window.stage_description.text())
-        self.assertIn("без интернета", window.stage_description.text())
+        page = window.processing_page
+        self.assertEqual(page.progress.value(), 25)
+        self.assertIn("25.0 МБ из 100.0 МБ", page.stage_description.text())
+        self.assertIn("около 1,6 ГБ", page.stage_description.text())
+        self.assertIn("без интернета", page.stage_description.text())
         window._on_event({"v": 1, "event": "stage", "stage": "model_loading",
                           "message": "Загрузка модели в память"})
         window._tick()
         self.assertIsNone(window.download_event)
-        self.assertEqual(window.progress.maximum(), 0)
+        self.assertEqual(window.processing_page.progress.maximum(), 0)
         window.close()
 
     def test_download_unknown_size_has_no_percentage(self):
@@ -446,7 +470,7 @@ class GuiTests(unittest.TestCase):
         window._on_event({"v": 1, "event": "download_progress", "file": "weights",
                           "downloaded_bytes": 100, "total_bytes": None,
                           "bytes_per_sec": 0})
-        self.assertEqual(window.progress.maximum(), 0)
+        self.assertEqual(window.processing_page.progress.maximum(), 0)
         self.assertNotIn("Осталось", window.ready_page.status.text())
         window.close()
 
@@ -481,7 +505,7 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             self.assertTrue(finished.wait(5000))
             self.assertTrue(window.completed)
             self.assertTrue(window.ready_page.start_btn.isEnabled())
-            self.assertEqual(window.progress.value(), 100)
+            self.assertEqual(window.processing_page.progress.value(), 100)
 
     def test_start_passes_gui_settings_and_switches_to_processing_page(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -556,7 +580,7 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             self.assertFalse(window.ready_page.start_btn.isEnabled())
             self.assertTrue(finished.wait(5000))
             self.assertFalse(critical.called)
-            self.assertIn("отменена", window.stage_description.text())
+            self.assertIn("отменена", window.processing_page.stage_description.text())
             self.assertTrue(window.ready_page.start_btn.isEnabled())
 
     def test_stderr_is_in_inline_error_and_details(self):
@@ -569,7 +593,7 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             self.assertFalse(critical.called)
             self.assertIn("Подробности", window.result_summary.text())
             self.assertIn("model failed", window.technical_log.toPlainText())
-        self.assertEqual(window.progress.value(), 0)
+        self.assertEqual(window.processing_page.progress.value(), 0)
 
     def test_runner_reports_runtime_process_errors_and_stops_child(self):
         with tempfile.TemporaryDirectory() as directory:

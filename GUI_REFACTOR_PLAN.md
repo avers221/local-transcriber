@@ -103,17 +103,17 @@ not reduce coupling.
 
 ### 3. Extract `ProcessingPage`
 
-- [ ] Add one failing behavior test for processing presentation (stage or
-      inference progress) through the intended page interface.
-- [ ] Move processing widgets and rendering methods into
+- [x] Add a failing test for processing stage presentation through the intended
+      page interface; observed the assertion fail because `show_stage` was absent.
+- [x] Move processing widgets and rendering methods into
       `stt_app/processing_page.py`.
-- [ ] Keep `InferenceEta`, download formatting, and duration formatting in their
+- [x] Keep `InferenceEta`, download formatting, and duration formatting in their
       existing shared reporting module; avoid duplicating calculations.
-- [ ] Move timer display and progress updates behind explicit page methods while
+- [x] Move timer display and progress updates behind explicit page methods while
       keeping timer lifecycle ownership clear in `MainWindow`.
-- [ ] Cover indeterminate progress, per-file download bytes, inference percent
+- [x] Cover indeterminate progress, per-file download bytes, inference percent
       and ETA, elapsed time, waiting notice behavior, and cancel signal.
-- [ ] Run focused and full tests.
+- [x] Run focused GUI tests and the full suite.
 
 ### 4. Extract `ResultPage`
 

@@ -9,8 +9,7 @@ from PyQt6.QtCore import QUrl, QTimer, Qt
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
-    QProgressBar, QPushButton, QStackedWidget, QToolButton, QVBoxLayout,
-    QWidget,
+    QPushButton, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from stt_app.reporting import (InferenceEta, explain_download_warning,
@@ -21,6 +20,7 @@ from stt_app.errors import (
     PROCESS_FAILED, PROCESS_START_FAILED,
 )
 from stt_app.ready_page import ReadyPage
+from stt_app.processing_page import ProcessingPage
 
 STT_SCRIPT = Path(__file__).resolve().parent / "stt.py"
 
@@ -84,7 +84,9 @@ class MainWindow(QWidget):
         self.ready_page = ReadyPage()
         self.ready_page.start_requested.connect(self.start)
         self.pages.addWidget(self.ready_page)
-        self._build_processing_page()
+        self.processing_page = ProcessingPage()
+        self.processing_page.cancel_requested.connect(self.cancel)
+        self.pages.addWidget(self.processing_page)
         self._build_result_page()
 
         self.details_toggle = QToolButton()
@@ -112,39 +114,6 @@ class MainWindow(QWidget):
         self.details_panel.hide()
         root.addWidget(self.details_toggle)
         root.addWidget(self.details_panel)
-
-    def _build_processing_page(self):
-        self.processing_page = QWidget()
-        layout = QVBoxLayout(self.processing_page)
-        layout.setContentsMargins(0, 20, 0, 0)
-        layout.setSpacing(16)
-        self.processing_file_label = QLabel()
-        self.processing_file_label.setWordWrap(True)
-        self.processing_file_label.setStyleSheet("font-weight: 600;")
-        self.stage_title = QLabel("Подготовка")
-        self.stage_title.setStyleSheet("font-size: 18px; font-weight: 600;")
-        self.stage_description = QLabel()
-        self.stage_description.setObjectName("stageDescription")
-        self.stage_description.setWordWrap(True)
-        self.progress = QProgressBar()
-        self.progress.setObjectName("mainProgress")
-        self.progress.setRange(0, 0)
-        self.progress.setTextVisible(True)
-        self.elapsed_label = QLabel("Прошло: 0 с")
-        self.cancel_btn = QPushButton("Отменить")
-        self.cancel_btn.clicked.connect(self.cancel)
-        cancel_row = QHBoxLayout()
-        cancel_row.addWidget(self.elapsed_label)
-        cancel_row.addStretch(1)
-        cancel_row.addWidget(self.cancel_btn)
-        layout.addWidget(self.processing_file_label)
-        layout.addSpacing(16)
-        layout.addWidget(self.stage_title)
-        layout.addWidget(self.stage_description)
-        layout.addWidget(self.progress)
-        layout.addLayout(cancel_row)
-        layout.addStretch(1)
-        self.pages.addWidget(self.processing_page)
 
     def _build_result_page(self):
         self.result_page = QWidget()
@@ -209,12 +178,11 @@ class MainWindow(QWidget):
             return
 
         self._reset_run_state()
-        self.processing_file_label.setText(source.name)
-        self.stage_title.setText("Подготовка записи")
-        self.stage_description.setText("Проверяем файл и готовим модель.")
-        self.progress.setRange(0, 0)
+        self.processing_page.processing_file_label.setText(source.name)
+        self.processing_page.show_stage(
+            "Подготовка записи", "Проверяем файл и готовим модель.")
         self.pages.setCurrentWidget(self.processing_page)
-        self.ready_page.set_running(True)
+        self._set_running(True)
         self.started_at = self.last_message_at = time.monotonic()
         self.stage_message = "Подготовка записи"
         self.timer.start()
@@ -246,9 +214,8 @@ class MainWindow(QWidget):
     def cancel(self) -> None:
         self.timer.stop()
         self.runner.cancel()
-        self.cancel_btn.setEnabled(False)
-        self.stage_title.setText("Обработка отменена")
-        self.stage_description.setText(
+        self.processing_page.set_running(False)
+        self.processing_page.show_stage("Обработка отменена",
             "Частичный результат не сохраняется. Можно выбрать другую запись.")
 
     def _append_log(self, message: str) -> None:
@@ -294,20 +261,14 @@ class MainWindow(QWidget):
         self.download_event = event
         self.last_message_at = time.monotonic()
         text = format_download(event)
-        self.stage_title.setText("Скачивание модели")
         self.ready_page.status.setText(text)
-        self.stage_description.setText(
+        total = event["total_bytes"]
+        description = (
             "При первой необходимости скачивается около 1,6 ГБ файлов модели, "
             "которые останутся в локальном кэше. При полном кэше можно работать "
             "без интернета. Аудиофайл никуда не отправляется. " + text)
-        total = event["total_bytes"]
-        if total:
-            self.progress.setRange(0, 100)
-            self.progress.setFormat("Скачивание текущего файла: %p%")
-            self.progress.setValue(min(100, int(
-                100 * event["downloaded_bytes"] / total)))
-        else:
-            self.progress.setRange(0, 0)
+        self.processing_page.show_download(
+            description, event["downloaded_bytes"], total)
         if (event["file"] != self.last_download_file or
                 time.monotonic() - self.last_download_log_at >= 5):
             self._append_log(text)
@@ -324,11 +285,8 @@ class MainWindow(QWidget):
             "ready": False,
             "remaining": event["total_segments"],
         }
-        self.progress.setRange(0, 100)
-        self.progress.setFormat("Распознавание: %p%")
-        self.progress.setValue(0)
-        self.stage_title.setText("Распознавание речи")
-        self.stage_description.setText("Анализ записи завершён. Начинаем распознавание.")
+        self.processing_page.show_inference_total(
+            "Анализ записи завершён. Начинаем распознавание.")
 
     def _handle_inference_progress(self, event):
         self.last_message_at = time.monotonic()
@@ -336,23 +294,9 @@ class MainWindow(QWidget):
         if self.inference_state is None:
             return
         state = self.inference_state
-        percent = (int(100 * state["processed_audio_sec"] / state["total_audio_sec"])
-                   if state["total_audio_sec"] > 0 else 0)
-        self.progress.setRange(0, 100)
-        self.progress.setValue(min(99, percent))
-        self.progress.setFormat("Распознавание речи: %p%")
-        if state["remaining"] == 0:
-            estimate = "Распознавание завершено; сохраняем результаты."
-        elif state["ready"]:
-            estimate = f"Осталось примерно {format_duration(state['eta_sec'])}."
-        else:
-            estimate = "Остаток уточнится после следующих пакетов."
-        self.stage_title.setText("Распознавание речи")
-        self.stage_description.setText(
-            f"{estimate}\nОбработано речи: "
-            f"{format_duration(state['processed_audio_sec'])} из "
-            f"{format_duration(state['total_audio_sec'])}.")
-        self.ready_page.status.setText(self.stage_description.text())
+        self.processing_page.show_inference(state)
+        self.ready_page.status.setText(
+            self.processing_page.stage_description.text())
 
     def _handle_stage(self, event):
         self.download_event = None
@@ -368,13 +312,11 @@ class MainWindow(QWidget):
             "saving": ("Сохранение результатов", "Записываем JSON и Markdown рядом с исходной записью."),
         }
         title, description = messages.get(stage, (self.stage_message, "Обработка продолжается."))
-        self.stage_title.setText(title)
-        self.stage_description.setText(description)
+        self.processing_page.show_stage(title, description)
         self.ready_page.status.setText(description)
         if stage == "recognizing":
             self.inference_state = None
             self.inference_eta = InferenceEta()
-        self.progress.setRange(0, 0)
 
     def _on_stderr_line(self, line: str) -> None:
         self.technical_log.appendPlainText(line)
@@ -389,12 +331,11 @@ class MainWindow(QWidget):
 
     def _tick(self) -> None:
         elapsed = time.monotonic() - self.started_at
-        self.elapsed_label.setText(f"Прошло: {format_duration(elapsed)}")
+        self.processing_page.set_elapsed(elapsed)
         if (self.download_event is not None and
                 time.monotonic() - self.last_message_at >= 10 and
                 not self.waiting_notice_shown):
-            self.stage_description.setText(
-                self.stage_description.text() + "\nОжидаем данные сервера.")
+            self.processing_page.show_waiting_notice()
             self.waiting_notice_shown = True
 
     def _show_result(self):
@@ -445,21 +386,20 @@ class MainWindow(QWidget):
     def _on_finished(self, code: int, cancelled: bool) -> None:
         self.timer.stop()
         self._set_running(False)
-        self.progress.setRange(0, 100)
-        self.progress.setFormat("%p%")
-        self.progress.setValue(0)
+        self.processing_page.finish_progress()
         if cancelled:
             self.pages.setCurrentWidget(self.ready_page)
             self.ready_page.status.setText(
                 "Обработка отменена. Частичный результат не сохраняется.")
-            self.stage_description.setText(self.ready_page.status.text())
+            self.processing_page.stage_description.setText(
+                self.ready_page.status.text())
             return
         if code != 0 or not self.completed:
             message = self.error_message or ERROR_MESSAGES[PROCESS_FAILED]
             self._show_error(message, self.error_code or PROCESS_FAILED)
             self.details_toggle.setChecked(True)
             return
-        self.progress.setValue(100)
+        self.processing_page.finish_progress(success=True)
         self._show_result()
 
     def _on_proc_error(self) -> None:
@@ -473,13 +413,13 @@ class MainWindow(QWidget):
 
     def _set_running(self, running: bool) -> None:
         self.ready_page.set_running(running)
-        self.cancel_btn.setEnabled(running)
+        self.processing_page.set_running(running)
 
     def _prepare_another_run(self):
         self._reset_run_state()
         self.pages.setCurrentWidget(self.ready_page)
         self.ready_page.status.setText("Выберите запись или перетащите её в окно.")
-        self.progress.setValue(0)
+        self.processing_page.finish_progress()
 
     def _open(self, path: Path | None) -> None:
         if path and path.is_file():
