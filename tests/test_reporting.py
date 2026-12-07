@@ -3,9 +3,9 @@ import io
 import json
 import math
 
-from stt_app.reporting import (LineBuffer, Reporter, explain_download_warning,
-                               InferenceEta, format_duration)
-from stt_app.messages import REPORTING_MESSAGES
+from core.reporting import (LineBuffer, Reporter, explain_download_warning,
+                            InferenceEta, format_duration)
+from core.messages import REPORTING_MESSAGES
 
 
 class ReportingTests(unittest.TestCase):

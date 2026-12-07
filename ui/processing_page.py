@@ -5,8 +5,8 @@ from PyQt6.QtWidgets import (
     QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
-from .reporting import format_duration
-from .messages import PROCESSING_MESSAGES
+from core.reporting import format_duration
+from core.messages import PROCESSING_MESSAGES
 
 
 class ProcessingPage(QWidget):

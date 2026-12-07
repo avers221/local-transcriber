@@ -9,16 +9,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from stt_app.model_download import MODEL_REVISION
-from stt_app.errors import (
+from models.model_download import MODEL_REVISION
+from core.errors import (
     AppError, AUDIO_READ_FAILED, ERROR_MESSAGES, INPUT_NOT_FOUND,
     MEDIA_TOOLS_MISSING, NO_AUDIO_STREAM,
     UNEXPECTED_ERROR,
 )
-from stt_app.reporting import Reporter
-from stt_app.messages import CLI_MESSAGES
+from core.reporting import Reporter
+from core.messages import CLI_MESSAGES
 from stt import load_model, probe_duration, run, transcribe, transcribe_with_progress
-from stt_app.export import sanitize_name
+from core.export import sanitize_name
 
 
 class AudioProbeTests(unittest.TestCase):
@@ -368,7 +368,7 @@ class CliOrchestrationTests(unittest.TestCase):
              patch.object(Path, "is_file", return_value=True):
             with self.assertRaises(AppError) as raised:
                 run(args, Reporter(True, io.StringIO()))
-        from stt_app.errors import OUTPUT_PERMISSION_DENIED
+        from core.errors import OUTPUT_PERMISSION_DENIED
         self.assertEqual(raised.exception.code, OUTPUT_PERMISSION_DENIED)
 
     def test_segmenter_is_restored_if_decode_hook_cannot_be_installed(self):

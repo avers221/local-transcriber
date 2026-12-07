@@ -6,8 +6,8 @@ Xet, but it leans on internals: check it when the hub version changes.
 """
 
 from .huggingface_progress import download_progress
-from .errors import AppError, MODEL_DOWNLOAD_FAILED
-from .messages import DOWNLOAD_MESSAGES
+from core.errors import AppError, MODEL_DOWNLOAD_FAILED
+from core.messages import DOWNLOAD_MESSAGES
 
 
 MODEL_ID = "ai-sage/GigaAM-Multilingual-v2"

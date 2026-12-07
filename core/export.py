@@ -7,7 +7,7 @@ import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .model_download import MODEL_REVISION
+from models.model_download import MODEL_REVISION
 
 SCHEMA_VERSION = "1.0"
 

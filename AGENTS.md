@@ -25,9 +25,10 @@ this repository).
 - `stt.py` — CLI entry point and the recognition workflow.
 - `gui.py` — PyQt6, a thin wrapper. Runs `python stt.py <file> --events`
   as a `QProcess` and reads events. It does not import the model and must not.
-- `stt_app/` — internal modules: `reporting.py` (events, ETA and stream
-  parsing), `model_download.py` and the progress adapters,
-  `transcription_runner.py`.
+- `ui/` — PyQt pages and the child-process event runner; must not import model
+  or inference dependencies.
+- `models/` — pinned model download and progress adapters.
+- `core/` — shared errors, messages, reporting, and transcription exports.
 - `install.sh` / `install.bat` — create `.venv`, choose the PyTorch build
   (CUDA wheels from `download.pytorch.org` if NVIDIA is present; CPU
   otherwise; `--cpu` / `--cuda` force it), install both requirements files,

@@ -1,6 +1,6 @@
 import unittest
 
-from stt_app.errors import (
+from core.errors import (
     AppError, ERROR_MESSAGES, INPUT_NOT_FOUND, MODEL_DOWNLOAD_FAILED,
     WARNING_MESSAGES,
 )

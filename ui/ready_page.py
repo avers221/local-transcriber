@@ -7,8 +7,8 @@ from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
     QLabel, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
-from .errors import ERROR_MESSAGES, INPUT_NOT_FOUND, INVALID_INPUT_TYPE
-from .messages import GUI_MESSAGES
+from core.errors import ERROR_MESSAGES, INPUT_NOT_FOUND, INVALID_INPUT_TYPE
+from core.messages import GUI_MESSAGES
 
 
 LANGUAGE_KEYS = (

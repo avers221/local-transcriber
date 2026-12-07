@@ -12,16 +12,16 @@ from PyQt6.QtWidgets import QApplication
 from PyQt6.QtTest import QSignalSpy
 from PyQt6.QtCore import QProcess, Qt
 from gui import MainWindow
-from stt_app.transcription_runner import TranscriptionRunner
-from stt_app.errors import (
+from ui.transcription_runner import TranscriptionRunner
+from core.errors import (
     ERROR_MESSAGES, GPU_OUT_OF_MEMORY, INPUT_NOT_FOUND, INVALID_INPUT_TYPE,
     MODEL_DOWNLOAD_FAILED, NO_SPEECH, PROCESS_START_FAILED,
 )
-from stt_app.messages import (
+from core.messages import (
     GUI_MESSAGES, PROCESSING_MESSAGES, REPORTING_MESSAGES, RESULT_MESSAGES,
     STAGE_MESSAGES,
 )
-from stt_app.reporting import format_download, format_duration
+from core.reporting import format_download, format_duration
 
 
 class GuiTests(unittest.TestCase):
@@ -268,7 +268,7 @@ class GuiTests(unittest.TestCase):
         })
         self.assertFalse(page.advanced_panel.isVisible())
         self.assertEqual(page.language_combo.count(), 22)
-        from stt_app.ready_page import LANGUAGE_KEYS
+        from ui.ready_page import LANGUAGE_KEYS
         self.assertEqual({page.language_combo.itemData(i)
                           for i in range(page.language_combo.count())},
                          {code for code, _key in LANGUAGE_KEYS})
@@ -298,7 +298,7 @@ class GuiTests(unittest.TestCase):
             source = Path(directory) / "browse.wav"
             source.touch()
             window = MainWindow()
-            with patch("stt_app.ready_page.QFileDialog.getOpenFileName",
+            with patch("ui.ready_page.QFileDialog.getOpenFileName",
                        return_value=(str(source), "")):
                 window.ready_page.browse_btn.click()
             self.assertEqual(window.ready_page.browse_btn.text(), GUI_MESSAGES["browse"])

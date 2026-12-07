@@ -4,7 +4,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QApplication, QPlainTextEdit, QPushButton, QToolButton, QVBoxLayout, QWidget,
 )
-from .messages import GUI_MESSAGES
+from core.messages import GUI_MESSAGES
 
 
 class DiagnosticsPanel(QWidget):

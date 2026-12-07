@@ -10,11 +10,11 @@ from unittest.mock import patch
 from huggingface_hub import file_download
 from huggingface_hub.errors import LocalEntryNotFoundError
 
-from stt_app.model_download import (MODEL_FILES, MODEL_REVISION, download_progress,
-                                    prepare_model)
-from stt_app.errors import AppError, ERROR_MESSAGES, MODEL_DOWNLOAD_FAILED
-from stt_app.messages import DOWNLOAD_MESSAGES
-from stt_app.reporting import Reporter
+from models.model_download import (MODEL_FILES, MODEL_REVISION, download_progress,
+                                   prepare_model)
+from core.errors import AppError, ERROR_MESSAGES, MODEL_DOWNLOAD_FAILED
+from core.messages import DOWNLOAD_MESSAGES
+from core.reporting import Reporter
 
 
 class DownloadTests(unittest.TestCase):

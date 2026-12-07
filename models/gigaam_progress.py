@@ -7,7 +7,7 @@ isolated here and covered by tests when the pinned model revision changes.
 import importlib
 import time
 
-from .messages import PROGRESS_MESSAGES
+from core.messages import PROGRESS_MESSAGES
 
 
 def transcribe_with_progress(model, path, language, words, report):

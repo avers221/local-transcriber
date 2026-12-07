@@ -6,7 +6,7 @@ import sys
 
 from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, pyqtSignal
 
-from .reporting import LineBuffer
+from core.reporting import LineBuffer
 
 _KNOWN_EVENTS = {
     "stage", "source", "device", "download_progress", "log", "warning",

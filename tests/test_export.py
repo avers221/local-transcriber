@@ -8,10 +8,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from stt import run
-from stt_app.export import (build_json, build_markdown, output_paths_for,
-                            save_outputs, segments_to_dicts)
-from stt_app.reporting import Reporter
-from stt_app.model_download import MODEL_REVISION
+from core.export import (build_json, build_markdown, output_paths_for,
+                         save_outputs, segments_to_dicts)
+from core.reporting import Reporter
+from models.model_download import MODEL_REVISION
 
 
 class ExportTests(unittest.TestCase):
@@ -79,7 +79,7 @@ class ExportTests(unittest.TestCase):
             json_path.write_text("old json", encoding="utf-8")
             md_path.write_text("old markdown", encoding="utf-8")
 
-            from stt_app import export
+            from core import export
             original = export._write_temp_file
             calls = 0
 
@@ -106,7 +106,7 @@ class ExportTests(unittest.TestCase):
             json_path.write_text("old json", encoding="utf-8")
             md_path.write_text("old markdown", encoding="utf-8")
 
-            with patch("stt_app.export.os.replace", side_effect=OSError("replace failed")):
+            with patch("core.export.os.replace", side_effect=OSError("replace failed")):
                 with self.assertRaisesRegex(OSError, "replace failed"):
                     save_outputs(json_path, md_path, '{"new": true}', "# New")
 

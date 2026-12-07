@@ -5,7 +5,7 @@ import importlib
 import io
 import time
 
-from .messages import DOWNLOAD_MESSAGES, PROGRESS_MESSAGES
+from core.messages import DOWNLOAD_MESSAGES, PROGRESS_MESSAGES
 
 
 @contextmanager

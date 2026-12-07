@@ -18,17 +18,17 @@ from contextlib import redirect_stdout
 from fractions import Fraction
 from pathlib import Path
 
-from stt_app.reporting import Reporter, format_duration
-from stt_app.errors import (
+from core.reporting import Reporter, format_duration
+from core.errors import (
     AppError, AUDIO_READ_FAILED, ERROR_MESSAGES, GPU_OUT_OF_MEMORY,
     INPUT_NOT_FOUND, INVALID_INPUT_TYPE, MEDIA_TOOLS_MISSING, NO_AUDIO_STREAM,
     NO_SPEECH, OUTPUT_PERMISSION_DENIED, UNEXPECTED_ERROR, WARNING_MESSAGES,
 )
-from stt_app.model_download import MODEL_ID, MODEL_REVISION, prepare_model
-from stt_app.gigaam_progress import transcribe_with_progress
-from stt_app.export import (build_json, build_markdown, fmt_ts, output_paths_for,
-                             sanitize_name, save_outputs, segments_to_dicts)
-from stt_app.messages import CLI_MESSAGES
+from models.model_download import MODEL_ID, MODEL_REVISION, prepare_model
+from models.gigaam_progress import transcribe_with_progress
+from core.export import (build_json, build_markdown, fmt_ts, output_paths_for,
+                         sanitize_name, save_outputs, segments_to_dicts)
+from core.messages import CLI_MESSAGES
 
 
 def probe_duration(path: Path) -> float:

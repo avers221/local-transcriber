@@ -9,18 +9,18 @@ from PyQt6.QtCore import QUrl, QTimer
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QStackedWidget, QVBoxLayout, QWidget
 
-from stt_app.reporting import (InferenceEta, explain_download_warning,
-                               format_download)
-from stt_app.transcription_runner import TranscriptionRunner
-from stt_app.errors import (
+from core.reporting import (InferenceEta, explain_download_warning,
+                            format_download)
+from ui.transcription_runner import TranscriptionRunner
+from core.errors import (
     ERROR_MESSAGES, INPUT_NOT_FOUND, NO_SPEECH,
     PROCESS_FAILED, PROCESS_START_FAILED,
 )
-from stt_app.ready_page import ReadyPage
-from stt_app.processing_page import ProcessingPage
-from stt_app.result_page import ResultPage
-from stt_app.diagnostics_panel import DiagnosticsPanel
-from stt_app.messages import GUI_MESSAGES, STAGE_MESSAGES
+from ui.ready_page import ReadyPage
+from ui.processing_page import ProcessingPage
+from ui.result_page import ResultPage
+from ui.diagnostics_panel import DiagnosticsPanel
+from core.messages import GUI_MESSAGES, STAGE_MESSAGES
 
 STT_SCRIPT = Path(__file__).resolve().parent / "stt.py"
 

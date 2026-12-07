@@ -3,9 +3,9 @@
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from .errors import GPU_OUT_OF_MEMORY, MODEL_DOWNLOAD_FAILED
-from .reporting import format_duration
-from .messages import RESULT_MESSAGES
+from core.errors import GPU_OUT_OF_MEMORY, MODEL_DOWNLOAD_FAILED
+from core.reporting import format_duration
+from core.messages import RESULT_MESSAGES
 
 
 class ResultPage(QWidget):
