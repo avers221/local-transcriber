@@ -83,9 +83,25 @@ progress is tracked separately, by bytes of the current file.
 
 ## Tests
 
-`python -m unittest discover tests` (GUI tests run headless:
-`QT_QPA_PLATFORM=offscreen`, set in `test_gui.py`). `QMessageBox` hangs
-forever offscreen, so tests must not reach paths that show dialogs.
+Run tests with: python -m unittest discover tests
+
+GUI tests run headless: QT_QPA_PLATFORM=offscreen (set in test_gui.py).QMessageBox hangs forever offscreen, so tests must not reach code paths thatshow dialogs — design tests to stop before any dialog could appear.
+
+Work in RED → GREEN → REFACTOR cycles. One small behavior per cycle — not onetest suite per feature.
+
+RED — Write ONE test for the next behavior. Run the test command and confirmit fails for the right reason: an assertion failure, not an import error,typo, or broken setup. Report the actual failing output before writing anyimplementation.
+GREEN — Write the minimal code that makes it pass. Run the test command andshow it passing. No extra functionality beyond what the test demands.
+REFACTOR — Clean up duplication and naming while tests stay green.
+Non-negotiable:
+
+Never write implementation code before its test exists and has been observedfailing.
+Never edit, weaken, skip, or delete an existing test to make the suite pass.If a test looks wrong, stop and ask — do not "fix" it silently.
+Bug fix: first write a test that reproduces the bug and fails, then fix it.
+Test observable behavior through the public interface, not internals. Notautological assertions, no mocking the unit under test, no tests written tomatch the implementation you already wrote.
+Untested legacy code: add characterization tests around the change beforetouching it.
+Test-first is not required for: docs, formatting, dependency bumps, config,throwaway spikes. For anything else, if TDD seems impractical, ask beforeskipping — never decide silently.
+
+Done means: the new behavior is covered, the full suite is green (run the testcommand against the entire suite, not just the new test), and you have reportedthe actual test output.
 
 ## Environment
 
