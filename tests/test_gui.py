@@ -23,14 +23,14 @@ class GuiTests(unittest.TestCase):
 
     def test_details_log_expands_with_window(self):
         window = MainWindow()
-        window.details_toggle.setChecked(True)
+        window.diagnostics.details_toggle.setChecked(True)
         window.show()
         self.app.processEvents()
-        before = window.log.height()
+        before = window.diagnostics.log.height()
         window.resize(window.width(), window.height() + 200)
         self.app.processEvents()
-        self.assertGreater(window.log.height(), 0)
-        self.assertGreater(window.log.height(), before - 10)
+        self.assertGreater(window.diagnostics.log.height(), 0)
+        self.assertGreater(window.diagnostics.log.height(), before - 10)
         window.close()
 
     def test_ready_view_uses_task_focused_pyqt_widgets_and_collapsed_details(self):
@@ -39,7 +39,7 @@ class GuiTests(unittest.TestCase):
         self.assertIs(window.pages.currentWidget(), window.ready_page)
         self.assertTrue(hasattr(window.ready_page, "selected_source"))
         self.assertTrue(window.ready_page.drop_target.acceptDrops())
-        self.assertFalse(window.details_panel.isVisible())
+        self.assertFalse(window.diagnostics.details_panel.isVisible())
         self.assertEqual(window.windowTitle(), "Транскрибация аудио и видео")
         window.close()
 
@@ -106,7 +106,7 @@ class GuiTests(unittest.TestCase):
         window._on_finished(1, False)
         self.assertIs(window.pages.currentWidget(), window.result_page)
         self.assertIn("памяти видеокарты", window.result_page.result_summary.text())
-        self.assertTrue(window.details_toggle.isChecked())
+        self.assertTrue(window.diagnostics.details_toggle.isChecked())
         window.close()
 
     def test_recovery_actions_follow_error_code_not_message(self):
@@ -192,11 +192,21 @@ class GuiTests(unittest.TestCase):
 
     def test_log_widgets_are_bounded_and_diagnostic_copy_is_available(self):
         window = MainWindow()
-        self.assertGreater(window.log.document().maximumBlockCount(), 0)
-        self.assertGreater(window.technical_log.document().maximumBlockCount(), 0)
+        self.assertGreater(window.diagnostics.log.document().maximumBlockCount(), 0)
+        self.assertGreater(window.diagnostics.technical_log.document().maximumBlockCount(), 0)
         window._append_log("test diagnostic")
-        window._copy_diagnostics()
+        window.diagnostics.copy_diagnostics()
         self.assertIn("test diagnostic", QApplication.clipboard().text())
+        window.close()
+
+    def test_diagnostic_copy_does_not_duplicate_technical_lines(self):
+        window = MainWindow()
+        window._append_log("User-facing status")
+        window._on_stderr_line("technical failure")
+        window.diagnostics.copy_diagnostics()
+        copied = QApplication.clipboard().text()
+        self.assertIn("User-facing status", copied)
+        self.assertEqual(copied.count("technical failure"), 1)
         window.close()
 
     def test_repeat_run_reset_clears_stale_state_and_restores_ready_view(self):
@@ -205,23 +215,21 @@ class GuiTests(unittest.TestCase):
         window.md_path = Path("old.md")
         window.completed = True
         window.no_speech = True
-        window.last_error = "stale error"
         window.error_code = GPU_OUT_OF_MEMORY
         window.error_message = "stale message"
         window.source_duration_sec = 123.0
         window._append_log("stale log")
-        window.details_toggle.setChecked(True)
+        window.diagnostics.details_toggle.setChecked(True)
         window._prepare_another_run()
         self.assertIsNone(window.json_path)
         self.assertIsNone(window.md_path)
         self.assertFalse(window.completed)
         self.assertFalse(window.no_speech)
-        self.assertEqual(window.last_error, "")
         self.assertIsNone(window.error_code)
         self.assertEqual(window.error_message, "")
         self.assertIsNone(window.source_duration_sec)
-        self.assertEqual(window.log.toPlainText(), "")
-        self.assertFalse(window.details_toggle.isChecked())
+        self.assertEqual(window.diagnostics.log.toPlainText(), "")
+        self.assertFalse(window.diagnostics.details_toggle.isChecked())
         self.assertIs(window.pages.currentWidget(), window.ready_page)
         window.close()
 
@@ -261,6 +269,18 @@ class GuiTests(unittest.TestCase):
             self.assertFalse(page.choose_another_btn.isHidden())
             self.assertFalse(page.set_selected_file(str(transcript)))
             self.assertIn("аудио- или видеофайл", page.status.text())
+            window.close()
+
+    def test_browse_button_selects_file_returned_by_dialog(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "browse.wav"
+            source.touch()
+            window = MainWindow()
+            with patch("stt_app.ready_page.QFileDialog.getOpenFileName",
+                       return_value=(str(source), "")):
+                window.ready_page.browse_btn.click()
+            self.assertEqual(window.ready_page.selected_source, source)
+            self.assertIn(source.name, window.ready_page.selected_file_label.text())
             window.close()
 
     def test_drop_replaces_selected_file_after_returning_to_ready_page(self):
@@ -341,8 +361,8 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(page.progress.value(), 50)
         self.assertIn("Осталось примерно 25 с", page.stage_description.text())
         self.assertNotIn("фрагмент", page.stage_description.text().lower())
-        self.assertNotIn("фрагмент", window.log.toPlainText().lower())
-        self.assertNotIn("Ориентировочное время", window.log.toPlainText())
+        self.assertNotIn("фрагмент", window.diagnostics.log.toPlainText().lower())
+        self.assertNotIn("Ориентировочное время", window.diagnostics.log.toPlainText())
         window.close()
 
     def test_fragmented_events_and_stderr(self):
@@ -360,7 +380,7 @@ class GuiTests(unittest.TestCase):
         window.runner.consume_stderr("Ошибка модели".encode(), final=True)
         self.assertTrue(window.completed)
         self.assertEqual(window.json_path.name, "имя и файл.json")
-        self.assertIn("Ошибка модели", window.output_lines)
+        self.assertIn("Ошибка модели", window.diagnostics.technical_log.toPlainText())
         window.close()
 
     def test_invalid_known_events_do_not_reach_gui_handler(self):
@@ -451,9 +471,9 @@ class GuiTests(unittest.TestCase):
         window = MainWindow()
         line = b"cache-system uses symlinks by default\n"
         window.runner.consume_stderr(line + line)
-        self.assertEqual(window.log.toPlainText().count("Предупреждение, не ошибка"), 1)
-        self.assertNotIn("cache-system", window.log.toPlainText())
-        self.assertEqual(window.technical_log.toPlainText().count("cache-system"), 2)
+        self.assertEqual(window.diagnostics.log.toPlainText().count("Предупреждение, не ошибка"), 1)
+        self.assertNotIn("cache-system", window.diagnostics.log.toPlainText())
+        self.assertEqual(window.diagnostics.technical_log.toPlainText().count("cache-system"), 2)
         window.close()
 
     def test_download_uses_real_bytes_and_does_not_tick_forward(self):
@@ -508,7 +528,7 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             output = QSignalSpy(window.runner.process.readyReadStandardOutput)
             finished = QSignalSpy(window.runner.process.finished)
             self.assertTrue(output.wait(5000))
-            self.assertIn("streaming", window.log.toPlainText())
+            self.assertIn("streaming", window.diagnostics.log.toPlainText())
             self.assertEqual(len(finished), 0)
             self.assertFalse(window.ready_page.start_btn.isEnabled())
             self.assertTrue(finished.wait(5000))
@@ -601,7 +621,7 @@ print(json.dumps({"v": 1, "event": "completed", "message": "done",
             self.assertTrue(finished.wait(5000))
             self.assertFalse(critical.called)
             self.assertIn("Подробности", window.result_page.result_summary.text())
-            self.assertIn("model failed", window.technical_log.toPlainText())
+            self.assertIn("model failed", window.diagnostics.technical_log.toPlainText())
         self.assertEqual(window.processing_page.progress.value(), 0)
 
     def test_runner_reports_runtime_process_errors_and_stops_child(self):

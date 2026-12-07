@@ -188,6 +188,14 @@ class ReadyPage(QWidget):
                        self.group_sec_spin, self.raw_checkbox):
             widget.setEnabled(not running)
 
+    def set_status(self, message: str) -> None:
+        self.status.setText(message)
+
+    def select_device(self, device: str) -> None:
+        index = self.device_combo.findData(device)
+        if index >= 0:
+            self.device_combo.setCurrentIndex(index)
+
     def _toggle_advanced(self, expanded):
         self.advanced_panel.setVisible(expanded)
         self.advanced_toggle.setArrowType(

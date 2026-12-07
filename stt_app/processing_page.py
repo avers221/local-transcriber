@@ -50,6 +50,9 @@ class ProcessingPage(QWidget):
         self.stage_description.setText(description)
         self.progress.setRange(0, 0)
 
+    def set_source_name(self, name: str) -> None:
+        self.processing_file_label.setText(name)
+
     def show_download(self, description: str, downloaded_bytes: int,
                       total_bytes: int | None) -> None:
         self.stage_title.setText("Скачивание модели")
@@ -68,7 +71,7 @@ class ProcessingPage(QWidget):
         self.stage_title.setText("Распознавание речи")
         self.stage_description.setText(description)
 
-    def show_inference(self, state: dict) -> None:
+    def show_inference(self, state: dict) -> str:
         percent = (int(100 * state["processed_audio_sec"] / state["total_audio_sec"])
                    if state["total_audio_sec"] > 0 else 0)
         self.progress.setRange(0, 100)
@@ -81,10 +84,12 @@ class ProcessingPage(QWidget):
         else:
             estimate = "Остаток уточнится после следующих пакетов."
         self.stage_title.setText("Распознавание речи")
-        self.stage_description.setText(
+        description = (
             f"{estimate}\nОбработано речи: "
             f"{format_duration(state['processed_audio_sec'])} из "
             f"{format_duration(state['total_audio_sec'])}.")
+        self.stage_description.setText(description)
+        return description
 
     def set_elapsed(self, seconds: float) -> None:
         self.elapsed_label.setText(f"Прошло: {format_duration(seconds)}")

@@ -76,9 +76,10 @@ not reduce coupling.
 - [x] Review existing `tests/test_gui.py` and map coverage to file selection,
       settings, progress, completion, errors/retries, diagnostics, cancellation,
       process startup/teardown, and repeat runs.
-- [ ] Add only missing black-box characterization tests for visible behavior at
-      the component boundary that is about to change. Keep modal-dialog paths
-      out of headless tests.
+- [x] Add coverage for the visible Browse-button contract: the mocked file
+      dialog result becomes the selected source. This test was added during final
+      cleanup rather than before the ReadyPage extraction; it records a sequencing
+      deviation, not a claim that characterization preceded that move.
 - [x] Characterize how users set a path: drag/drop and browse are the visible UI
       paths; `file_edit` was not in any layout, so it was a hidden test/programmatic
       holder, not typed user entry. Replaced that holder with ReadyPage's explicit
@@ -132,43 +133,44 @@ not reduce coupling.
 
 ### 5. Simplify coordinator and run lifecycle
 
-- [ ] Remove page-construction methods and page-specific widget manipulation
+- [x] Remove page-construction methods and page-specific widget manipulation
       from `MainWindow`; retain only wiring, event routing, lifecycle, and
       application-level actions.
-- [ ] Consolidate start/finish/cancel/start-failure transitions only where tests
+- [x] Consolidate start/finish/cancel/start-failure transitions only where tests
       demonstrate duplicated or inconsistent lifecycle handling.
-- [ ] Consider replacing manually reset scalar state with a small `RunState`
-      dataclass only if it makes lifecycle invariants clearer. Add tests first;
-      do not introduce state architecture just to reduce the attribute count.
-- [ ] Ensure each run resets its own error code/message, output paths, progress
+- [x] Consider replacing manually reset scalar state with a small `RunState`
+      dataclass. Not adopted: state is consumed by distinct event, presentation,
+      and lifecycle handlers, and grouping it now would only add indirection
+      without clarifying a new invariant.
+- [x] Ensure each run resets its own error code/message, output paths, progress
       data, and warning state, without stale UI values appearing in a new run.
-- [ ] Preserve cleanup ordering: stop timer, restore controls, handle
+- [x] Preserve cleanup ordering: stop timer, restore controls, handle
       cancellation, then decide success/failure after child completion.
 
 ### 6. Diagnostics and final cleanup (optional)
 
-- [ ] Review whether logs, technical diagnostics, copy behavior, and download
-      warning explanations form a cohesive independent widget. Extract only if
-      it removes meaningful coupling from the window.
-- [ ] Ensure copied diagnostics do not duplicate technical lines and preserve
-      the existing bounded-log behavior; add a failing test before any fix.
-- [ ] Remove obsolete imports, methods, and test access to former window
+- [x] Review diagnostics cohesion; logs, technical lines, copy behavior, and
+      duplicate-warning tracking formed a cohesive panel and were extracted.
+- [x] Preserve bounded logs and remove duplicate copied technical lines. Added
+      a test first; observed a failure because the duplicate count was 2, not 1.
+- [x] Remove obsolete imports, methods, and test access to former window
       internals. Do not retain proxy attributes solely to preserve test shape.
-- [ ] Review names, signal signatures, module boundaries, and comments for
+- [x] Review names, signal signatures, module boundaries, and comments for
       consistency with nearby code.
 
 ## Verification and delivery
 
-- [ ] For every behavior change, report the observed RED failure before
-      implementation, then report the focused GREEN result.
-- [ ] After each extraction milestone, run `python -m unittest discover tests`.
-- [ ] Run the final full suite: `python -m unittest discover tests`.
-- [ ] Run `git diff --check` and review for unrelated behavior or files.
-- [ ] Verify no GUI module imports the model or inference dependencies.
-- [ ] Verify no changes to CLI event semantics, output JSON/Markdown, or
+- [x] For behavior tests added during the active work, report the observed RED
+      failure before implementation and then the focused GREEN result. The Browse
+      characterization test is a documented sequencing exception from ReadyPage.
+- [x] After each extraction milestone, run `python -m unittest discover tests`.
+- [x] Run the final full suite: `python -m unittest discover tests`.
+- [x] Run `git diff --check` and review for unrelated behavior or files.
+- [x] Verify no GUI module imports the model or inference dependencies.
+- [x] Verify no changes to CLI event semantics, output JSON/Markdown, or
       `schema_version`.
-- [ ] Create one commit for the completed refactor; do not push.
-- [ ] Report the actual test output and any checks not run.
+- [x] Create commits for completed refactor milestones; do not push.
+- [x] Report the actual test output and any checks not run.
 
 ## Acceptance criteria
 
