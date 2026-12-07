@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QUrl, QTimer
 from PyQt6.QtGui import QDesktopServices
-from PyQt6.QtWidgets import QLabel, QMessageBox, QStackedWidget, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QStackedWidget, QVBoxLayout, QWidget
 
 from stt_app.reporting import (InferenceEta, explain_download_warning,
                                format_download)
