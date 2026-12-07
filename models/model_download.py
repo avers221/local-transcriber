@@ -5,19 +5,10 @@ bar it creates is replaced while downloading. The adapter covers both HTTP and
 Xet, but it leans on internals: check it when the hub version changes.
 """
 
+from .gigaam import MODEL_FILES, MODEL_ID, MODEL_REVISION
 from .huggingface_progress import download_progress
 from core.errors import AppError, MODEL_DOWNLOAD_FAILED
 from core.messages import DOWNLOAD_MESSAGES
-
-
-MODEL_ID = "ai-sage/GigaAM-Multilingual-v2"
-MODEL_REVISION = "c9d7aee4afe99fcc50064ac3ebab35d7db6fbc36"
-# The seven files the model needs at inference time.
-MODEL_FILES = (
-    "config.json", "modeling_gigaam.py", "e2e_tokenizer.model",
-    "raw_tokenizer.model", "vad_config.json", "vad.safetensors",
-    "model.safetensors",
-)
 
 
 def prepare_model(report, *, cache_dir=None, files=MODEL_FILES):

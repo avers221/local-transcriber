@@ -1,0 +1,19 @@
+"""Generic model registry: which backends exist and which are usable offline.
+
+The CLI and the GUI never name a concrete model themselves; they ask this
+registry. A backend is a module exposing pinned spec data (``NAME``,
+``MODEL_ID``, ...) and ``is_available()``, which must answer from the local
+cache without touching the network.
+"""
+
+from . import gigaam
+
+# Registered backends in default order; the first one is the default model.
+BACKENDS = (gigaam,)
+
+DEFAULT_MODEL = gigaam.NAME
+
+
+def available_models() -> tuple:
+    """Backends whose assets are present locally, in registration order."""
+    return tuple(backend for backend in BACKENDS if backend.is_available())
