@@ -51,6 +51,9 @@ def _valid_event(event: dict) -> bool:
             return False
         if isinstance(value, float) and not math.isfinite(value):
             return False
+    if kind in ("error", "warning") and "code" in event:
+        if not isinstance(event["code"], str) or not event["code"]:
+            return False
     return True
 
 

@@ -12,6 +12,7 @@ from huggingface_hub.errors import LocalEntryNotFoundError
 
 from stt_app.model_download import (MODEL_FILES, MODEL_REVISION, download_progress,
                                     prepare_model)
+from stt_app.errors import AppError, MODEL_DOWNLOAD_FAILED
 from stt_app.reporting import Reporter
 
 
@@ -107,6 +108,36 @@ class DownloadTests(unittest.TestCase):
             raise OSError("Connection lost")
 
         with patch("huggingface_hub.hf_hub_download", side_effect=get):
-            with self.assertRaisesRegex(RuntimeError, "Не удалось скачать файл модели"):
+            with self.assertRaisesRegex(AppError, "Не удалось скачать файл модели") as raised:
                 prepare_model(Reporter(True, stream))
+        self.assertEqual(raised.exception.code, MODEL_DOWNLOAD_FAILED)
         self.assertNotIn("Скачивание файлов модели завершено", stream.getvalue())
+
+    def test_download_failure_has_stable_code_and_preserves_cause(self):
+        cause = OSError("connection refused")
+
+        def get(**kwargs):
+            if kwargs.get("local_files_only"):
+                raise LocalEntryNotFoundError("Missing")
+            raise cause
+
+        with patch("huggingface_hub.hf_hub_download", side_effect=get):
+            with self.assertRaises(RuntimeError) as raised:
+                prepare_model(Reporter(True, io.StringIO()))
+        self.assertEqual(raised.exception.code, MODEL_DOWNLOAD_FAILED)
+        self.assertIs(raised.exception.__cause__, cause)
+
+    def test_cache_permission_error_is_not_reclassified_as_download_or_output_failure(self):
+        with patch("huggingface_hub.hf_hub_download", side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                prepare_model(Reporter(True, io.StringIO()))
+
+    def test_download_permission_error_is_not_mislabeled_as_network_failure(self):
+        def get(**kwargs):
+            if kwargs.get("local_files_only"):
+                raise LocalEntryNotFoundError("Missing")
+            raise PermissionError("cache access denied")
+
+        with patch("huggingface_hub.hf_hub_download", side_effect=get):
+            with self.assertRaises(PermissionError):
+                prepare_model(Reporter(True, io.StringIO()))

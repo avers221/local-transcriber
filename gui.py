@@ -16,6 +16,10 @@ from PyQt6.QtWidgets import (
 from stt_app.reporting import (InferenceEta, explain_download_warning,
                                format_download, format_duration)
 from stt_app.transcription_runner import TranscriptionRunner
+from stt_app.errors import (
+    ERROR_MESSAGES, GPU_OUT_OF_MEMORY, MODEL_DOWNLOAD_FAILED, NO_SPEECH,
+    PROCESS_FAILED, PROCESS_START_FAILED,
+)
 
 STT_SCRIPT = Path(__file__).resolve().parent / "stt.py"
 FILE_FILTER = (
@@ -99,6 +103,8 @@ class MainWindow(QWidget):
         self.last_download_file = ""
         self.waiting_notice_shown = False
         self.last_error = ""
+        self.error_code: str | None = None
+        self.error_message = ""
 
         self._build_ui()
 
@@ -397,6 +403,8 @@ class MainWindow(QWidget):
         self.completed = False
         self.no_speech = False
         self.last_error = ""
+        self.error_code = None
+        self.error_message = ""
         self.inference_eta = InferenceEta()
         self.inference_state = None
         self.download_event = None
@@ -438,7 +446,12 @@ class MainWindow(QWidget):
         elif kind == "source":
             self.source_duration_sec = float(event["duration_sec"])
         elif kind == "warning":
-            self.no_speech = "речь в записи не найдена" in event["message"].lower()
+            if event.get("code") == NO_SPEECH:
+                self.no_speech = True
+            self._append_log(event["message"])
+        elif kind == "error":
+            self.error_code = event.get("code", PROCESS_FAILED)
+            self.error_message = event["message"]
             self._append_log(event["message"])
         elif kind not in ("source", "device"):
             self._append_log(event["message"])
@@ -574,15 +587,15 @@ class MainWindow(QWidget):
         self.open_dir_btn.setEnabled(self.json_path is not None)
         self.pages.setCurrentWidget(self.result_page)
 
-    def _show_error(self, message):
+    def _show_error(self, message, code=None):
         self.last_error = message
         self.result_title.setText("Не удалось завершить распознавание")
         self.result_summary.setText(message)
         self.retry_cpu_btn.hide()
         self.retry_download_btn.hide()
-        if "памяти видеокарты" in message:
+        if code == GPU_OUT_OF_MEMORY:
             self.retry_cpu_btn.show()
-        if "загрузить модель" in message:
+        if code == MODEL_DOWNLOAD_FAILED:
             self.retry_download_btn.show()
         self.open_md_btn.setEnabled(False)
         self.open_json_btn.setEnabled(False)
@@ -611,30 +624,17 @@ class MainWindow(QWidget):
             self.stage_description.setText(self.status.text())
             return
         if code != 0 or not self.completed:
-            self._show_error(self._friendly_error())
+            message = self.error_message or ERROR_MESSAGES[PROCESS_FAILED]
+            self._show_error(message, self.error_code or PROCESS_FAILED)
             self.details_toggle.setChecked(True)
             return
         self.progress.setValue(100)
         self._show_result()
 
-    def _friendly_error(self):
-        diagnostics = "\n".join(self.output_lines).lower()
-        if "out of memory" in diagnostics or "cuda out of memory" in diagnostics:
-            return ("Не хватило памяти видеокарты. Закройте приложения, "
-                    "использующие GPU, или выберите процессор и повторите запуск.")
-        if "не удалось скачать файл модели" in diagnostics or "connection" in diagnostics:
-            return "Не удалось загрузить модель. Проверьте подключение к интернету и повторите загрузку."
-        if "permission denied" in diagnostics or "access is denied" in diagnostics:
-            return "Нет доступа для сохранения результата. Проверьте права на папку рядом с записью."
-        if "ffmpeg" in diagnostics or "ffprobe" in diagnostics:
-            return "Для чтения аудио нужны ffmpeg и ffprobe в PATH. Установите их и перезапустите приложение."
-        if "no audio stream" in diagnostics or "содержит аудиодорожку" in diagnostics:
-            return "В выбранном файле не удалось найти или прочитать аудиодорожку."
-        return "Процесс завершился с ошибкой. Откройте «Подробности» для диагностики."
-
     def _on_proc_error(self) -> None:
+        self.timer.stop()
         self._set_running(False)
-        self._show_error("Не удалось запустить процесс распознавания. Проверьте установку приложения.")
+        self._show_error(ERROR_MESSAGES[PROCESS_START_FAILED], PROCESS_START_FAILED)
         self.details_toggle.setChecked(True)
 
     def _on_runtime_process_error(self, error: str) -> None:

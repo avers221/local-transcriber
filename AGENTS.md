@@ -11,6 +11,8 @@ application's user-facing text or the README, which remain Russian.
 **Commits:** after each implemented feature, create a commit. Do not push;
 the user pushes to the remote manually.
 
+Does not bring paths from the local environment into the project
+
 ## What this is
 
 Offline transcription of audio and video to JSON + Markdown. The main use case
@@ -69,6 +71,13 @@ Events are JSON Lines with `"v": 1` on stdout; unrelated output and tracebacks
 go to stderr. Event list: `stage`, `source`, `device`, `download_progress`,
 `log`, `warning`, `error`, `inference_total`, `inference_progress`,
 `completed`. The GUI does not parse CLI text; that approach was removed.
+New `error` events include a stable `code` and user-facing `message`; `warning`
+events may include a stable `code` (including `no_speech`). Code additions are
+backward-compatible: the GUI accepts legacy events without a code and ignores
+unknown event codes for recovery decisions. Error messages are for display only;
+GUI outcomes and recovery actions must use codes, never message or stderr wording.
+`process_start_failed` and `process_failed` are GUI-local outcomes and do not
+originate from the CLI.
 
 Cancellation kills the whole process (which also frees GPU memory). Partial
 results are not saved — a limitation, not a bug. On cancellation the return

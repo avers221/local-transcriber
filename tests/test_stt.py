@@ -10,12 +10,35 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from stt_app.model_download import MODEL_REVISION
+from stt_app.errors import (
+    AppError, AUDIO_READ_FAILED, MEDIA_TOOLS_MISSING, NO_AUDIO_STREAM,
+    UNEXPECTED_ERROR,
+)
 from stt_app.reporting import Reporter
-from stt import load_model, probe_duration, run, transcribe_with_progress
+from stt import load_model, probe_duration, run, transcribe, transcribe_with_progress
 from stt_app.export import sanitize_name
 
 
 class AudioProbeTests(unittest.TestCase):
+    @patch("stt.subprocess.run", side_effect=FileNotFoundError)
+    def test_missing_ffprobe_has_a_specific_error_code(self, _run):
+        with self.assertRaises(AppError) as raised:
+            probe_duration(Path("lecture.wav"))
+        self.assertEqual(raised.exception.code, MEDIA_TOOLS_MISSING)
+
+    @patch("stt.subprocess.run")
+    def test_missing_audio_stream_has_a_specific_error_code(self, run):
+        run.return_value.stdout = json.dumps({"streams": []})
+        with self.assertRaises(AppError) as raised:
+            probe_duration(Path("video-only.mp4"))
+        self.assertEqual(raised.exception.code, NO_AUDIO_STREAM)
+
+    @patch("stt.subprocess.run", side_effect=subprocess.CalledProcessError(1, "ffprobe"))
+    def test_unreadable_audio_has_a_specific_error_code(self, _run):
+        with self.assertRaises(AppError) as raised:
+            probe_duration(Path("broken.wav"))
+        self.assertEqual(raised.exception.code, AUDIO_READ_FAILED)
+
     @patch("stt.subprocess.run")
     def test_duration_comes_from_audio_stream_not_container(self, run):
         run.return_value.stdout = json.dumps({
@@ -29,8 +52,9 @@ class AudioProbeTests(unittest.TestCase):
     @patch("stt.subprocess.run")
     def test_missing_audio_stream_is_rejected_even_with_container_duration(self, run):
         run.return_value.stdout = json.dumps({"streams": [], "format": {"duration": "5"}})
-        with self.assertRaisesRegex(SystemExit, "не удалось прочитать аудио"):
+        with self.assertRaises(AppError) as raised:
             probe_duration(Path("video-only.mp4"))
+        self.assertEqual(raised.exception.code, NO_AUDIO_STREAM)
 
     @patch("stt.subprocess.run")
     def test_duration_uses_ticks_when_stream_duration_is_unavailable(self, run):
@@ -46,8 +70,9 @@ class AudioProbeTests(unittest.TestCase):
             "streams": [{"duration": "N/A"}],
             "format": {"duration": "5"},
         })
-        with self.assertRaisesRegex(SystemExit, "не удалось прочитать аудио"):
+        with self.assertRaises(AppError) as raised:
             probe_duration(Path("lecture.mkv"))
+        self.assertEqual(raised.exception.code, AUDIO_READ_FAILED)
 
     @patch("stt.subprocess.run")
     def test_audio_packet_timestamps_fallback_when_stream_duration_missing(self, run):
@@ -68,8 +93,9 @@ class AudioProbeTests(unittest.TestCase):
             types.SimpleNamespace(stdout=json.dumps({"streams": [{"time_base": "1/1000"}]})),
             types.SimpleNamespace(stdout=""),
         ]
-        with self.assertRaisesRegex(SystemExit, "не удалось прочитать аудио"):
+        with self.assertRaises(AppError) as raised:
             probe_duration(Path("lecture.webm"))
+        self.assertEqual(raised.exception.code, AUDIO_READ_FAILED)
 
     def test_cli_reports_missing_input_instead_of_crashing_on_timer(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -80,6 +106,29 @@ class AudioProbeTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("не найден", result.stdout + result.stderr)
         self.assertNotIn("NameError", result.stderr)
+
+    def test_cli_reports_stable_code_for_missing_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "missing.wav"
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).resolve().parents[1] / "stt.py"),
+                 str(missing), "--events"], capture_output=True, text=True,
+                timeout=15)
+        events = [json.loads(line) for line in result.stdout.splitlines()]
+        error = next(event for event in events if event["event"] == "error")
+        self.assertEqual(error.get("code"), "input_not_found")
+
+    def test_cli_reports_stable_code_for_invalid_input_type(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "notes.json"
+            source.write_text("{}", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).resolve().parents[1] / "stt.py"),
+                 str(source), "--events"], capture_output=True, text=True,
+                timeout=15)
+        events = [json.loads(line) for line in result.stdout.splitlines()]
+        error = next(event for event in events if event["event"] == "error")
+        self.assertEqual(error.get("code"), "invalid_input_type")
 
     def test_cli_rejects_non_positive_group_sec_before_work(self):
         result = subprocess.run(
@@ -110,6 +159,61 @@ class AudioProbeTests(unittest.TestCase):
 
 
 class ModelLoadingTests(unittest.TestCase):
+    def test_missing_ffmpeg_on_model_audio_decode_has_media_tools_code(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "audio.wav"
+            source.touch()
+            self._assert_missing_ffmpeg_has_code(source)
+
+    def _assert_missing_ffmpeg_has_code(self, source):
+        torch = types.ModuleType("torch")
+        torch.cuda = types.SimpleNamespace(is_available=lambda: False,
+                                           OutOfMemoryError=RuntimeError)
+        transformers = types.ModuleType("transformers")
+        transformers.AutoModel = object()
+        with patch.dict(sys.modules, {"torch": torch, "transformers": transformers}), \
+             patch("stt.load_model", return_value=object()), \
+             patch("stt.transcribe_with_progress", side_effect=FileNotFoundError("ffmpeg")), \
+             patch("shutil.which", return_value=None):
+            with self.assertRaises(AppError) as raised:
+                transcribe(source, "ru", "cpu", False, False, 1.0,
+                           Reporter(True, io.StringIO()))
+        self.assertEqual(raised.exception.code, MEDIA_TOOLS_MISSING)
+
+    def test_inference_file_not_found_with_ffmpeg_available_is_audio_read_error(self):
+        torch = types.ModuleType("torch")
+        torch.cuda = types.SimpleNamespace(is_available=lambda: False,
+                                           OutOfMemoryError=RuntimeError)
+        transformers = types.ModuleType("transformers")
+        transformers.AutoModel = object()
+        with patch.dict(sys.modules, {"torch": torch, "transformers": transformers}), \
+             patch("stt.load_model", return_value=object()), \
+             patch("stt.transcribe_with_progress", side_effect=FileNotFoundError), \
+             patch("shutil.which", return_value="ffmpeg"):
+            with self.assertRaises(AppError) as raised:
+                transcribe(Path("audio.wav"), "ru", "cpu", False, False, 1.0,
+                           Reporter(True, io.StringIO()))
+        self.assertEqual(raised.exception.code, AUDIO_READ_FAILED)
+
+    def test_cuda_out_of_memory_during_inference_has_typed_error_code(self):
+        class CudaOutOfMemory(RuntimeError):
+            pass
+
+        torch = types.ModuleType("torch")
+        torch.cuda = types.SimpleNamespace(is_available=lambda: True,
+                                           OutOfMemoryError=CudaOutOfMemory)
+        transformers = types.ModuleType("transformers")
+        transformers.AutoModel = object()
+        error = CudaOutOfMemory("allocation failed")
+        with patch.dict(sys.modules, {"torch": torch, "transformers": transformers}), \
+             patch("stt.load_model", return_value=object()), \
+             patch("stt.transcribe_with_progress", side_effect=error):
+            with self.assertRaises(AppError) as raised:
+                transcribe(Path("audio.wav"), "ru", "cuda", True, False, 1.0,
+                           Reporter(True, io.StringIO()))
+        self.assertEqual(raised.exception.code, "gpu_out_of_memory")
+        self.assertIs(raised.exception.__cause__, error)
+
     @patch("stt.prepare_model")
     def test_assets_prepared_before_offline_model_load(self, prepare):
         factory = Mock()
@@ -213,6 +317,55 @@ class ModelProgressTests(unittest.TestCase):
 class CliOrchestrationTests(unittest.TestCase):
     def test_run_is_defined_in_cli_orchestration_module(self):
         self.assertTrue(callable(run))
+
+    def test_no_speech_warning_has_a_stable_code(self):
+        stream = io.StringIO()
+        report = Reporter(True, stream)
+        with patch("stt.probe_duration", return_value=1.0), \
+             patch("stt.transcribe", return_value=([], [], "cpu")), \
+             patch("stt.output_paths_for", return_value=(Path("out.json"), Path("out.md"))), \
+             patch("stt.save_outputs"):
+            args = types.SimpleNamespace(
+                input=Path("input.wav"), language="ru", device="cpu", words=False,
+                no_raw=False, group_sec=120,
+            )
+            with patch.object(Path, "is_file", return_value=True):
+                run(args, report)
+        events = [json.loads(line) for line in stream.getvalue().splitlines()]
+        warning = next(event for event in events if event["event"] == "warning")
+        self.assertEqual(warning.get("code"), "no_speech")
+
+    def test_unexpected_cli_failure_has_generic_code_and_keeps_traceback_on_stderr(self):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        args = types.SimpleNamespace(group_sec=120, events=True)
+        with patch("sys.stdout", stdout), patch("sys.stderr", stderr), \
+             patch("stt.run", side_effect=ValueError("private detail")), \
+             patch("stt.argparse.ArgumentParser.parse_args", return_value=args), \
+             patch("stt.traceback.print_exc", side_effect=lambda file: file.write("traceback\n")):
+            with self.assertRaises(SystemExit) as raised:
+                from stt import main
+                main()
+        events = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual(raised.exception.code, 1)
+        error = next(event for event in events if event["event"] == "error")
+        self.assertEqual(error.get("code"), UNEXPECTED_ERROR)
+        self.assertNotIn("private detail", error["message"])
+        self.assertIn("traceback", stderr.getvalue())
+
+    def test_output_permission_error_has_specific_code(self):
+        args = types.SimpleNamespace(
+            input=Path("input.wav"), language="ru", device="cpu", words=False,
+            no_raw=False, group_sec=120,
+        )
+        with patch("stt.probe_duration", return_value=1.0), \
+             patch("stt.transcribe", return_value=([], [], "cpu")), \
+             patch("stt.output_paths_for", return_value=(Path("out.json"), Path("out.md"))), \
+             patch("stt.save_outputs", side_effect=PermissionError("denied")), \
+             patch.object(Path, "is_file", return_value=True):
+            with self.assertRaises(AppError) as raised:
+                run(args, Reporter(True, io.StringIO()))
+        from stt_app.errors import OUTPUT_PERMISSION_DENIED
+        self.assertEqual(raised.exception.code, OUTPUT_PERMISSION_DENIED)
 
     def test_segmenter_is_restored_if_decode_hook_cannot_be_installed(self):
         module = types.ModuleType("fake_readonly_decode_module")

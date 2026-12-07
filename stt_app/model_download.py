@@ -6,6 +6,7 @@ Xet, but it leans on internals: check it when the hub version changes.
 """
 
 from .huggingface_progress import download_progress
+from .errors import AppError, MODEL_DOWNLOAD_FAILED
 
 
 MODEL_ID = "ai-sage/GigaAM-Multilingual-v2"
@@ -46,10 +47,12 @@ def prepare_model(report, *, cache_dir=None, files=MODEL_FILES):
                         stage="model_downloading")
             try:
                 hf_hub_download(filename=name, **options)
+            except PermissionError:
+                raise
             except Exception as exc:
-                raise RuntimeError(
-                    f"Не удалось скачать файл модели {name}. Проверьте интернет "
-                    "и свободное место на диске. Подробности — в технической диагностике."
+                raise AppError(
+                    MODEL_DOWNLOAD_FAILED,
+                    filename=name,
                 ) from exc
             report.emit("log", f"Файл модели скачан: {name}")
     report.emit("log", "Скачивание файлов модели завершено.")

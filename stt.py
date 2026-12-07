@@ -9,6 +9,7 @@ prints JSON Lines for the GUI instead of human-readable text.
 import argparse
 import json
 import math
+import shutil
 import subprocess
 import sys
 import time
@@ -18,6 +19,11 @@ from fractions import Fraction
 from pathlib import Path
 
 from stt_app.reporting import Reporter, format_duration
+from stt_app.errors import (
+    AppError, AUDIO_READ_FAILED, ERROR_MESSAGES, GPU_OUT_OF_MEMORY,
+    INPUT_NOT_FOUND, INVALID_INPUT_TYPE, MEDIA_TOOLS_MISSING, NO_AUDIO_STREAM,
+    NO_SPEECH, OUTPUT_PERMISSION_DENIED, UNEXPECTED_ERROR, WARNING_MESSAGES,
+)
 from stt_app.model_download import MODEL_ID, MODEL_REVISION, prepare_model
 from stt_app.gigaam_progress import transcribe_with_progress
 from stt_app.export import (build_json, build_markdown, fmt_ts, output_paths_for,
@@ -44,7 +50,7 @@ def probe_duration(path: Path) -> float:
         probe = json.loads(out)
         streams = probe.get("streams", [])
         if not streams:
-            raise ValueError("No audio stream")
+            raise AppError(NO_AUDIO_STREAM)
 
         stream = streams[0]
         duration = stream.get("duration")
@@ -61,12 +67,12 @@ def probe_duration(path: Path) -> float:
         if not math.isfinite(duration) or duration <= 0:
             raise ValueError("Invalid audio duration")
         return duration
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-        raise SystemExit(
-            f"Ошибка: не удалось прочитать аудио в '{path}'. "
-            "Проверьте, что файл существует, содержит аудиодорожку "
-            "и что ffmpeg/ffprobe установлены."
-        )
+    except AppError:
+        raise
+    except FileNotFoundError as exc:
+        raise AppError(MEDIA_TOOLS_MISSING) from exc
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+        raise AppError(AUDIO_READ_FAILED) from exc
 
 
 def _probe_audio_packet_duration(path: Path) -> float:
@@ -127,18 +133,32 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
         fp16 = False
 
     t0 = time.monotonic()
-    model = load_model(
-        AutoModel, report,
-        trust_remote_code=True,
-        device=device,
-        fp16_encoder=fp16,
-    )
+    try:
+        model = load_model(
+            AutoModel, report,
+            trust_remote_code=True,
+            device=device,
+            fp16_encoder=fp16,
+        )
+    except torch.cuda.OutOfMemoryError as exc:
+        if device != "cuda":
+            raise
+        raise AppError(GPU_OUT_OF_MEMORY) from exc
     report.emit("log", f"Модель загружена за {format_duration(time.monotonic() - t0)}")
 
     report.emit("stage", "Распознавание (VAD и разбиение выполняются моделью)...",
                 stage="recognizing")
     t0 = time.monotonic()
-    result = transcribe_with_progress(model, path, language, words, report)
+    try:
+        result = transcribe_with_progress(model, path, language, words, report)
+    except FileNotFoundError as exc:
+        if shutil.which("ffmpeg") is None:
+            raise AppError(MEDIA_TOOLS_MISSING) from exc
+        raise AppError(AUDIO_READ_FAILED) from exc
+    except torch.cuda.OutOfMemoryError as exc:
+        if device != "cuda":
+            raise
+        raise AppError(GPU_OUT_OF_MEMORY) from exc
     elapsed = time.monotonic() - t0
 
     # A two-head model returns a dict {"e2e": ..., "raw": ...}
@@ -182,7 +202,14 @@ def main() -> None:
         with redirect_stdout(sys.stderr if args.events else sys.stdout):
             run(args, report)
     except (Exception, SystemExit) as exc:
-        report.emit("error", str(exc) or type(exc).__name__)
+        code = exc.code if isinstance(exc, AppError) else UNEXPECTED_ERROR
+        if isinstance(exc, AppError):
+            message = str(exc)
+        elif isinstance(exc, SystemExit):
+            message = str(exc) or ERROR_MESSAGES[UNEXPECTED_ERROR]
+        else:
+            message = ERROR_MESSAGES[UNEXPECTED_ERROR]
+        report.emit("error", message, code=code)
         if isinstance(exc, Exception):
             traceback.print_exc(file=sys.stderr)
         raise SystemExit(1)
@@ -194,9 +221,9 @@ def run(args, report: Reporter) -> None:
 
     src = args.input.resolve()
     if not src.is_file():
-        raise SystemExit(f"Ошибка: файл '{src}' не найден.")
+        raise AppError(INPUT_NOT_FOUND, path=str(src))
     if src.suffix.lower() in (".json", ".md"):
-        raise SystemExit("Ошибка: на вход нужен аудио- или видеофайл, не JSON/MD.")
+        raise AppError(INVALID_INPUT_TYPE)
 
     duration = probe_duration(src)
     report.emit("source", f"Файл: {src.name}, длительность {fmt_ts(duration)}",
@@ -211,7 +238,7 @@ def run(args, report: Reporter) -> None:
                                  include_raw=not args.no_raw)
 
     if not segments:
-        report.emit("warning", "Предупреждение: речь в записи не найдена (или весь файл — тишина).")
+        report.emit("warning", WARNING_MESSAGES[NO_SPEECH], code=NO_SPEECH)
 
     report.emit("stage", "Сохранение результатов…", stage="saving")
 
@@ -221,7 +248,10 @@ def run(args, report: Reporter) -> None:
         ensure_ascii=False, indent=2)
     markdown_content = build_markdown(src, duration, MODEL_ID, segments,
                                      args.group_sec)
-    save_outputs(json_path, md_path, json_content, markdown_content)
+    try:
+        save_outputs(json_path, md_path, json_content, markdown_content)
+    except PermissionError as exc:
+        raise AppError(OUTPUT_PERMISSION_DENIED) from exc
 
     elapsed = time.monotonic() - started_at
     report.emit("log", f"Общее время выполнения: {format_duration(elapsed)}")

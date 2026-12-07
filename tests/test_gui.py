@@ -13,6 +13,7 @@ from PyQt6.QtTest import QSignalSpy
 from PyQt6.QtCore import QProcess, Qt
 from gui import MainWindow
 from stt_app.transcription_runner import TranscriptionRunner
+from stt_app.errors import GPU_OUT_OF_MEMORY, MODEL_DOWNLOAD_FAILED, NO_SPEECH
 
 
 class GuiTests(unittest.TestCase):
@@ -54,46 +55,103 @@ class GuiTests(unittest.TestCase):
         self.assertFalse(window.open_md_btn.isEnabled())
         window.close()
 
+    def test_no_speech_outcome_uses_warning_code_and_survives_other_warnings(self):
+        window = MainWindow()
+        window.started_at = time.monotonic()
+        window._on_event({"v": 1, "event": "warning", "code": NO_SPEECH,
+                          "message": "First wording"})
+        window._on_event({"v": 1, "event": "warning", "code": "other_warning",
+                          "message": "Different wording"})
+        window._show_result()
+        self.assertEqual(window.result_title.text(), "Речь не найдена")
+        self.assertFalse(window.open_md_btn.isEnabled())
+        window.close()
+
     def test_error_page_expands_details_without_modal_dialog(self):
         window = MainWindow()
-        window.output_lines = ["CUDA out of memory"]
-        window._show_error(window._friendly_error())
+        window._on_event({"v": 1, "event": "error", "code": GPU_OUT_OF_MEMORY,
+                          "message": "Не хватило памяти видеокарты"})
+        window._on_finished(1, False)
         self.assertIs(window.pages.currentWidget(), window.result_page)
         self.assertIn("памяти видеокарты", window.result_summary.text())
         self.assertTrue(window.details_toggle.isChecked())
         window.close()
 
-    def test_recovery_suggestions_match_common_failure_causes(self):
+    def test_recovery_actions_follow_error_code_not_message(self):
         window = MainWindow()
-        for diagnostic, expected in (
-            ("CUDA out of memory", "памяти видеокарты"),
-            ("Не удалось скачать файл модели", "загрузить модель"),
-            ("Permission denied", "Нет доступа"),
-            ("ffprobe failed", "ffprobe"),
-            ("No audio stream", "аудиодорожку"),
+        window._on_event({"v": 1, "event": "error", "code": GPU_OUT_OF_MEMORY,
+                          "message": "Текст может свободно измениться."})
+        window._on_finished(1, False)
+        self.assertFalse(window.retry_cpu_btn.isHidden())
+        self.assertTrue(window.retry_download_btn.isHidden())
+        self.assertEqual(window.result_summary.text(), "Текст может свободно измениться.")
+        window.close()
+
+    def test_error_looking_stderr_does_not_enable_code_specific_recovery(self):
+        window = MainWindow()
+        window._on_stderr_line("CUDA out of memory")
+        window._on_finished(1, False)
+        self.assertTrue(window.retry_cpu_btn.isHidden())
+        self.assertTrue(window.retry_download_btn.isHidden())
+        self.assertIn("Откройте «Подробности»", window.result_summary.text())
+        window.close()
+
+    def test_error_message_is_retained_after_diagnostic_log_limit(self):
+        window = MainWindow()
+        window.runner.consume_stdout(
+            b'{"v":1,"event":"error","code":"future_error",'
+            b'"message":"Important error message"}\n')
+        for index in range(125):
+            window.runner.consume_stdout(
+                json.dumps({"v": 1, "event": "log", "message": f"later {index}"}).encode()
+                + b"\n")
+        window.runner.finished.emit(1, False)
+        self.assertEqual(window.result_summary.text(), "Important error message")
+        window.close()
+
+    def test_failed_to_start_stops_timer_and_shows_catalog_message(self):
+        window = MainWindow()
+        window.timer.start()
+        window._on_proc_error()
+        self.assertFalse(window.timer.isActive())
+        self.assertEqual(window.result_summary.text(),
+                         "Не удалось запустить процесс распознавания.")
+        window.close()
+
+    def test_only_codes_with_recovery_actions_offer_them(self):
+        window = MainWindow()
+        for code, cpu_retry, download_retry in (
+            (GPU_OUT_OF_MEMORY, True, False),
+            (MODEL_DOWNLOAD_FAILED, False, True),
+            ("no_audio_stream", False, False),
+            ("unknown_future_error", False, False),
         ):
-            with self.subTest(diagnostic=diagnostic):
-                window.output_lines = [diagnostic]
-                self.assertIn(expected, window._friendly_error())
+            with self.subTest(code=code):
+                window._reset_run_state()
+                window._on_event({"v": 1, "event": "error", "code": code,
+                                  "message": "Diagnostic message"})
+                window._on_finished(1, False)
+                self.assertEqual(not window.retry_cpu_btn.isHidden(), cpu_retry)
+                self.assertEqual(not window.retry_download_btn.isHidden(), download_retry)
         window.close()
 
     def test_gpu_oom_exposes_explicit_cpu_retry_action(self):
         window = MainWindow()
-        window._show_error("Не хватило памяти видеокарты")
+        window._show_error("Текст", GPU_OUT_OF_MEMORY)
         self.assertFalse(window.retry_cpu_btn.isHidden())
         self.assertTrue(window.retry_download_btn.isHidden())
         window.close()
 
     def test_download_failure_exposes_explicit_retry_action(self):
         window = MainWindow()
-        window._show_error("Не удалось загрузить модель")
+        window._show_error("Текст", MODEL_DOWNLOAD_FAILED)
         self.assertFalse(window.retry_download_btn.isHidden())
         self.assertTrue(window.retry_cpu_btn.isHidden())
         window.close()
 
     def test_error_reset_hides_recovery_actions(self):
         window = MainWindow()
-        window._show_error("Не хватило памяти видеокарты")
+        window._show_error("Текст", GPU_OUT_OF_MEMORY)
         self.assertFalse(window.retry_cpu_btn.isHidden())
         window._prepare_another_run()
         self.assertTrue(window.retry_cpu_btn.isHidden())
@@ -116,6 +174,8 @@ class GuiTests(unittest.TestCase):
         window.completed = True
         window.no_speech = True
         window.last_error = "stale error"
+        window.error_code = GPU_OUT_OF_MEMORY
+        window.error_message = "stale message"
         window.source_duration_sec = 123.0
         window._append_log("stale log")
         window.details_toggle.setChecked(True)
@@ -125,6 +185,8 @@ class GuiTests(unittest.TestCase):
         self.assertFalse(window.completed)
         self.assertFalse(window.no_speech)
         self.assertEqual(window.last_error, "")
+        self.assertIsNone(window.error_code)
+        self.assertEqual(window.error_message, "")
         self.assertIsNone(window.source_duration_sec)
         self.assertEqual(window.log.toPlainText(), "")
         self.assertFalse(window.details_toggle.isChecked())
@@ -311,6 +373,39 @@ class GuiTests(unittest.TestCase):
             b'{"v":1,"event":"inference_progress","message":"x",'
             b'"processed_segments":"2","total_segments":3,\n'
         )
+        self.assertEqual(len(invalid), 1)
+
+    def test_empty_error_code_is_rejected_as_invalid_event(self):
+        runner = TranscriptionRunner()
+        received = []
+        invalid = []
+        runner.event_received.connect(received.append)
+        runner.invalid_event.connect(invalid.append)
+        runner.consume_stdout(
+            b'{"v":1,"event":"error","message":"failure","code":""}\n')
+        self.assertEqual(received, [])
+        self.assertEqual(len(invalid), 1)
+
+    def test_legacy_error_without_code_remains_a_valid_event(self):
+        runner = TranscriptionRunner()
+        received = []
+        invalid = []
+        runner.event_received.connect(received.append)
+        runner.invalid_event.connect(invalid.append)
+        runner.consume_stdout(
+            b'{"v":1,"event":"error","message":"legacy failure"}\n')
+        self.assertEqual(received[0]["message"], "legacy failure")
+        self.assertEqual(invalid, [])
+
+    def test_non_string_warning_code_is_rejected_as_invalid_event(self):
+        runner = TranscriptionRunner()
+        received = []
+        invalid = []
+        runner.event_received.connect(received.append)
+        runner.invalid_event.connect(invalid.append)
+        runner.consume_stdout(
+            b'{"v":1,"event":"warning","message":"warning","code":42}\n')
+        self.assertEqual(received, [])
         self.assertEqual(len(invalid), 1)
 
     def test_warning_explanation_is_not_repeated(self):
