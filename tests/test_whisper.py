@@ -85,7 +85,7 @@ class WhisperLoadTests(unittest.TestCase):
     def test_model_is_built_from_the_local_snapshot_with_no_network_attempt(self):
         with tempfile.TemporaryDirectory() as directory, \
                 self._fake_model(directory) as (snapshot, factory, hub):
-            whisper.load(device="cpu")
+            whisper.load(Reporter(False, io.StringIO()), device="cpu", fp16=False)
 
         factory.assert_called_once()
         self.assertEqual(Path(factory.call_args.args[0]), snapshot)
@@ -95,9 +95,9 @@ class WhisperLoadTests(unittest.TestCase):
     def test_compute_type_is_int8_on_cpu_and_float16_on_cuda(self):
         with tempfile.TemporaryDirectory() as directory, \
                 self._fake_model(directory) as (_snapshot, factory, _hub):
-            whisper.load(device="cpu")
+            whisper.load(Reporter(False, io.StringIO()), device="cpu", fp16=False)
             cpu_type = factory.call_args.kwargs["compute_type"]
-            whisper.load(device="cuda")
+            whisper.load(Reporter(False, io.StringIO()), device="cuda", fp16=False)
             cuda_type = factory.call_args.kwargs["compute_type"]
         self.assertEqual(cpu_type, "int8")
         self.assertEqual(cuda_type, "float16")
@@ -106,11 +106,11 @@ class WhisperLoadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 self._fake_model(directory) as (_snapshot, factory, _hub):
             with patch("ctranslate2.get_cuda_device_count", return_value=0):
-                whisper.load(device="auto")
+                whisper.load(Reporter(False, io.StringIO()), device="auto", fp16=False)
                 without_gpu = (factory.call_args.kwargs["device"],
                                factory.call_args.kwargs["compute_type"])
             with patch("ctranslate2.get_cuda_device_count", return_value=1):
-                whisper.load(device="auto")
+                whisper.load(Reporter(False, io.StringIO()), device="auto", fp16=False)
                 with_gpu = (factory.call_args.kwargs["device"],
                             factory.call_args.kwargs["compute_type"])
         self.assertEqual(without_gpu, ("cpu", "int8"))
@@ -121,7 +121,7 @@ class WhisperLoadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 self._fake_model(directory, side_effect=failure):
             with self.assertRaises(AppError) as raised:
-                whisper.load(device="cuda")
+                whisper.load(Reporter(False, io.StringIO()), device="cuda", fp16=False)
         self.assertEqual(raised.exception.code, GPU_OUT_OF_MEMORY)
         self.assertIs(raised.exception.__cause__, failure)
 
@@ -130,7 +130,7 @@ class WhisperLoadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 self._fake_model(directory, side_effect=failure):
             with self.assertRaises(RuntimeError) as raised:
-                whisper.load(device="cuda")
+                whisper.load(Reporter(False, io.StringIO()), device="cuda", fp16=False)
         self.assertIs(raised.exception, failure)
 
     def test_out_of_memory_on_cpu_is_not_reported_as_a_gpu_failure(self):
@@ -138,7 +138,7 @@ class WhisperLoadTests(unittest.TestCase):
                 self._fake_model(directory,
                                  side_effect=MemoryError("no RAM left")):
             with self.assertRaises(MemoryError):
-                whisper.load(device="cpu")
+                whisper.load(Reporter(False, io.StringIO()), device="cpu", fp16=False)
 
 
 class FakeWhisperModel:

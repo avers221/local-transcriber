@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 import stt
 from huggingface_hub.errors import LocalEntryNotFoundError
-from models import gigaam, registry
+from models import gigaam, registry, whisper
 from models.model_download import MODEL_REVISION
 from core.errors import (
     AppError, AUDIO_READ_FAILED, ERROR_MESSAGES, INPUT_NOT_FOUND,
@@ -21,7 +21,7 @@ from core.errors import (
 from core.reporting import Reporter
 from core.messages import CLI_MESSAGES
 from stt import load_model, probe_duration, run, transcribe, transcribe_with_progress
-from core.export import sanitize_name
+from core.export import sanitize_name, segments_to_dicts
 
 
 class AudioProbeTests(unittest.TestCase):
@@ -465,6 +465,38 @@ class FetchModelTests(unittest.TestCase):
             stt.main()
         fetch.assert_called_once()
         run.assert_not_called()
+
+
+class BackendDispatchTests(unittest.TestCase):
+    def test_whisper_spec_yields_segments_without_raw_text(self):
+        produced = [types.SimpleNamespace(start=0.0, end=2.0,
+                                          text="Привет мир.", words=[])]
+        stream = io.StringIO()
+        model = Mock()
+        model.transcribe.return_value = (iter(produced), types.SimpleNamespace())
+        with patch("huggingface_hub.hf_hub_download",
+                   return_value="/cache/snapshots/rev/model.bin"), \
+                patch("faster_whisper.WhisperModel", return_value=model), \
+                patch("faster_whisper.audio.decode_audio",
+                      return_value=[0.0] * 64000), \
+                patch("faster_whisper.vad.get_speech_timestamps",
+                      return_value=[{"start": 0, "end": 32000}]):
+            e2e, raw, device = transcribe(
+                Path("lecture.wav"), "ru", "cpu", True, False, 5.0,
+                Reporter(True, stream), spec=whisper)
+
+        self.assertEqual([segment.text for segment in e2e], ["Привет мир."])
+        self.assertEqual(raw, [])
+        self.assertEqual(device, "cpu")
+        dumped = segments_to_dicts(e2e, raw, include_words=False,
+                                   include_raw=True)
+        self.assertEqual(dumped[0]["text"], "Привет мир.")
+        self.assertNotIn("raw_text", dumped[0])
+        self.assertTrue(model.transcribe.call_args.kwargs["vad_filter"])
+        events = [json.loads(line) for line in stream.getvalue().splitlines()]
+        self.assertIn("model_loading",
+                      [event["stage"] for event in events
+                       if event["event"] == "stage"])
 
 
 class SanitizeNameTests(unittest.TestCase):

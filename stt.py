@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Transcribe an audio/video file into <source>.stt/<source>.json and .md.
 
-Long recordings go through the model's transcribe_longform: it segments the
-audio with its own VAD and transcribes the chunks itself. The --events mode
-prints JSON Lines for the GUI instead of human-readable text.
+Recognition is dispatched through the model registry: each backend supplies
+device resolution, loading, progress reporting and its own out-of-memory
+test, so this module stays model-agnostic. Long recordings are segmented by
+the backend's own VAD. The --events mode prints JSON Lines for the GUI
+instead of human-readable text.
 """
 
 import argparse
@@ -123,30 +125,36 @@ def load_model(factory, report: Reporter, **kwargs):
                                    local_files_only=True, **kwargs).eval()
 
 
-def transcribe(path: Path, language: str, device: str, fp16: bool,
-                words: bool, duration: float, report: Reporter) -> tuple:
-    """Runs the model; returns (e2e segments, raw segments, device)."""
-    import torch
-    from transformers import AutoModel
+def _is_gpu_out_of_memory(exc, device: str, spec) -> bool:
+    """Backend OOM on the GPU only; CPU exhaustion keeps its own error."""
+    return device == "cuda" and spec.is_out_of_memory(exc)
 
-    if device == "auto":
-        device = "cuda" if torch.cuda.is_available() else "cpu"
+
+def transcribe(path: Path, language: str, device: str, fp16: bool,
+                words: bool, duration: float, report: Reporter,
+                spec=None) -> tuple:
+    """Runs the selected model; returns (e2e segments, raw segments, device).
+
+    Everything backend-specific goes through ``spec``: device resolution,
+    loading, the progress-reporting transcriber and the OOM test. GigaAM
+    delegates back to this module so the existing ``patch("stt.*")`` seams
+    keep working.
+    """
+    if spec is None:
+        spec = get_model(DEFAULT_MODEL)
+
+    device = spec.resolve_device(device)
     report.emit("device", CLI_MESSAGES["device"].format(device=device), device=device)
     if device == "cpu" and fp16:
         fp16 = False
 
     t0 = time.monotonic()
     try:
-        model = load_model(
-            AutoModel, report,
-            trust_remote_code=True,
-            device=device,
-            fp16_encoder=fp16,
-        )
-    except torch.cuda.OutOfMemoryError as exc:
-        if device != "cuda":
-            raise
-        raise AppError(GPU_OUT_OF_MEMORY) from exc
+        model = spec.load(report, device=device, fp16=fp16)
+    except Exception as exc:
+        if _is_gpu_out_of_memory(exc, device, spec):
+            raise AppError(GPU_OUT_OF_MEMORY) from exc
+        raise
     report.emit("log", CLI_MESSAGES["model_loaded"].format(
         duration=format_duration(time.monotonic() - t0)))
 
@@ -154,15 +162,15 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
                 stage="recognizing")
     t0 = time.monotonic()
     try:
-        result = transcribe_with_progress(model, path, language, words, report)
+        result = spec.transcribe_with_progress(model, path, language, words, report)
     except FileNotFoundError as exc:
         if shutil.which("ffmpeg") is None:
             raise AppError(MEDIA_TOOLS_MISSING) from exc
         raise AppError(AUDIO_READ_FAILED) from exc
-    except torch.cuda.OutOfMemoryError as exc:
-        if device != "cuda":
-            raise
-        raise AppError(GPU_OUT_OF_MEMORY) from exc
+    except Exception as exc:
+        if _is_gpu_out_of_memory(exc, device, spec):
+            raise AppError(GPU_OUT_OF_MEMORY) from exc
+        raise
     elapsed = time.monotonic() - t0
 
     # A two-head model returns a dict {"e2e": ..., "raw": ...}
@@ -290,7 +298,7 @@ def run(args, report: Reporter, spec=None) -> None:
 
     e2e, raw, device = transcribe(src, args.language, args.device,
                                   fp16=True, words=args.words, duration=duration,
-                                  report=report)
+                                  report=report, spec=spec)
 
     segments = segments_to_dicts(e2e, raw, include_words=args.words,
                                  include_raw=not args.no_raw)

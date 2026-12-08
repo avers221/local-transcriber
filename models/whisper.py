@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from core.errors import AppError, GPU_OUT_OF_MEMORY
-from core.messages import GUI_MESSAGES, PROGRESS_MESSAGES
+from core.messages import CLI_MESSAGES, GUI_MESSAGES, PROGRESS_MESSAGES
 
 SAMPLE_RATE = 16000
 
@@ -181,10 +181,17 @@ def compute_type_for(device: str) -> str:
     return "float16" if device == "cuda" else "int8"
 
 
-def load(*, device: str):
-    """Build the model from the local snapshot, never from the network."""
+def load(report, *, device: str, fp16: bool):
+    """Build the model from the local snapshot, never from the network.
+
+    ``fp16`` is GigaAM's switch; Whisper derives its compute type from the
+    device instead, so the flag only exists to keep the backend interface
+    uniform.
+    """
     from faster_whisper import WhisperModel
 
+    report.emit("stage", CLI_MESSAGES["load_model_stage"],
+                stage="model_loading")
     device = resolve_device(device)
     try:
         return WhisperModel(str(snapshot_dir()), device=device,
@@ -194,12 +201,12 @@ def load(*, device: str):
         # CTranslate2 has no OOM exception of its own: allocation failures
         # surface as MemoryError, CUDA ones as RuntimeError with the driver
         # message. Anything else keeps its own error.
-        if device != "cuda" or not _is_out_of_memory(exc):
+        if device != "cuda" or not is_out_of_memory(exc):
             raise
         raise AppError(GPU_OUT_OF_MEMORY) from exc
 
 
-def _is_out_of_memory(exc: BaseException) -> bool:
+def is_out_of_memory(exc: BaseException) -> bool:
     if isinstance(exc, MemoryError):
         return True
     return isinstance(exc, RuntimeError) and "memory" in str(exc).lower()

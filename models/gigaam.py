@@ -1,7 +1,9 @@
 """GigaAM backend: the pinned spec the CLI downloads and runs by default.
 
-Only the data lives here; loading and progress stay in ``stt.py`` because the
-CLI owns ``prepare_model`` and the model's own long-form pipeline.
+Only the data lives here. Loading and progress stay in ``stt.py`` because the
+CLI owns ``prepare_model`` and the model's own long-form pipeline, so the
+callables below simply hand the work back to it — which also keeps the
+``patch("stt.*")`` seams the test suite relies on.
 """
 
 NAME = "gigaam"
@@ -20,3 +22,30 @@ SEGMENTATION = "vad (built into the model's transcribe_longform)"
 def is_available() -> bool:
     """GigaAM fetches its assets on the first run, so it is always usable."""
     return True
+
+
+def resolve_device(device: str) -> str:
+    """Resolve ``auto`` against the CUDA torch reports."""
+    if device != "auto":
+        return device
+    import torch
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def is_out_of_memory(exc: BaseException) -> bool:
+    import torch
+    return isinstance(exc, torch.cuda.OutOfMemoryError)
+
+
+def load(report, *, device: str, fp16: bool):
+    """Prepare the assets, then build the model offline through the CLI."""
+    from transformers import AutoModel
+    import stt
+    return stt.load_model(AutoModel, report, trust_remote_code=True,
+                          device=device, fp16_encoder=fp16)
+
+
+def transcribe_with_progress(model, path, language, words, report):
+    """The long-form pipeline belongs to the CLI; delegate to it unchanged."""
+    import stt
+    return stt.transcribe_with_progress(model, path, language, words, report)
