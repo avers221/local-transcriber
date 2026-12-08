@@ -150,6 +150,11 @@ class ReadyPage(QWidget):
             "no_raw": not self.raw_checkbox.isChecked(),
         }
 
+    @property
+    def selected_model(self) -> str | None:
+        """The model the user picked, or None while discovery is pending."""
+        return self.model_combo.currentData()
+
     def set_models(self, models: list) -> None:
         """Show the selector only when there is a real choice of models.
 

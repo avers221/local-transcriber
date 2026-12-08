@@ -7,6 +7,9 @@ import sys
 from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, pyqtSignal
 
 from core.reporting import LineBuffer
+# The registry is metadata only (names, pinned specs, availability) and pulls
+# in no inference libraries, so the event runner may ask it for the default.
+from models.registry import DEFAULT_MODEL
 
 _KNOWN_EVENTS = {
     "stage", "source", "device", "download_progress", "log", "warning",
@@ -93,11 +96,12 @@ class TranscriptionRunner(QObject):
         self.stdout_buffer = LineBuffer()
         self.stderr_buffer = LineBuffer()
 
-    def start(self, script, source, language, *, device="auto", words=False,
-              group_sec=120, no_raw=False):
+    def start(self, script, source, language, *, model=None, device="auto",
+              words=False, group_sec=120, no_raw=False):
         if self.process is not None:
             raise RuntimeError("A transcription process is already running")
-        arguments = ["-u", str(script), str(source), "--language", language,
+        arguments = ["-u", str(script), str(source), "--model",
+                     model or DEFAULT_MODEL, "--language", language,
                      "--device", device, "--group-sec", str(group_sec)]
         if words:
             arguments.append("--words")

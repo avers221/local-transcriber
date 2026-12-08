@@ -359,10 +359,31 @@ class GuiTests(unittest.TestCase):
             runner.start(worker, source, "fr", device="cuda", words=True,
                          group_sec=90, no_raw=True)
             self.assertEqual(runner.process.arguments(), [
-                "-u", str(worker), str(source), "--language", "fr", "--device",
-                "cuda", "--group-sec", "90", "--words", "--no-raw", "--events",
+                "-u", str(worker), str(source), "--model", "gigaam",
+                "--language", "fr", "--device", "cuda", "--group-sec", "90",
+                "--words", "--no-raw", "--events",
             ])
             runner.stop()
+
+    def test_selected_model_reaches_the_child_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker = Path(directory) / "worker.py"
+            worker.write_text("import time; time.sleep(30)", encoding="utf-8")
+            source = Path(directory) / "input.wav"
+            source.touch()
+            window = MainWindow()
+            window.ready_page.set_models([
+                {"name": "gigaam", "languages": [["ru", "Русский"]]},
+                {"name": "whisper", "languages": [["ru", "Русский"]]},
+            ])
+            window.ready_page.set_selected_file(str(source))
+            window.ready_page.model_combo.setCurrentIndex(1)
+            with patch("gui.STT_SCRIPT", worker):
+                window.start()
+            self.addCleanup(window.close)
+            self.assertEqual(window.runner.process.arguments()[3:5],
+                             ["--model", "whisper"])
+            window.runner.stop()
 
     def test_long_recording_eta_uses_observed_batch_speed(self):
         window = MainWindow()

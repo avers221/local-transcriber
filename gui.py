@@ -121,7 +121,9 @@ class MainWindow(QWidget):
         self._set_running(True)
         self.started_at = self.last_message_at = time.monotonic()
         self.timer.start()
-        self.runner.start(STT_SCRIPT, source, **self.ready_page.options)
+        self.runner.start(
+            STT_SCRIPT, source, model=self.ready_page.selected_model,
+            **self.ready_page.options)
 
     def _reset_run_state(self):
         self.result_page.reset()
