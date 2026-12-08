@@ -6,10 +6,10 @@ registry. A backend is a module exposing pinned spec data (``NAME``,
 cache without touching the network.
 """
 
-from . import gigaam
+from . import gigaam, whisper
 
 # Registered backends in default order; the first one is the default model.
-BACKENDS = (gigaam,)
+BACKENDS = (gigaam, whisper)
 
 DEFAULT_MODEL = gigaam.NAME
 
