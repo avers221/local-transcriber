@@ -37,6 +37,17 @@ class ExportTests(unittest.TestCase):
             {"start": 0.0, "end": 1.0, "text": "Hello."},
         ])
 
+    def test_whisper_words_expose_the_word_attribute(self):
+        # faster-whisper's Word carries the token in ``word``, not ``text``.
+        word = SimpleNamespace(start=0.1, end=0.3, word="Hello")
+        segment = SimpleNamespace(start=0, end=1.2, text="Hello.", words=[word])
+
+        result = segments_to_dicts([segment], [], include_words=True,
+                                   include_raw=False)
+
+        self.assertEqual(result[0]["words"],
+                         [{"start": 0.1, "end": 0.3, "text": "Hello"}])
+
     def test_json_and_markdown_exports_keep_existing_schema_and_grouping(self):
         source = Path("lecture.wav")
         segments = [

@@ -69,7 +69,8 @@ def segments_to_dicts(e2e_segments, raw_segments, include_words: bool,
             item["words"] = [
                 {"start": round(float(word.start), 3),
                  "end": round(float(word.end), 3),
-                 "text": word.text}
+                 # GigaAM words carry ``text``, faster-whisper ones ``word``.
+                 "text": getattr(word, "text", None) or word.word}
                 for word in words
             ]
         if include_raw and index < len(raw_segments):

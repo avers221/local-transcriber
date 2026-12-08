@@ -12,6 +12,7 @@ from unittest.mock import patch
 from huggingface_hub.errors import LocalEntryNotFoundError
 
 from core.errors import AppError, GPU_OUT_OF_MEMORY
+from core.export import segments_to_dicts
 from core.reporting import Reporter
 from models import registry, whisper
 
@@ -200,6 +201,23 @@ class WhisperProgressTests(unittest.TestCase):
         self.assertTrue(model.calls[0]["vad_filter"])
         self.assertFalse(model.calls[0]["word_timestamps"])
         self.assertEqual(result.segments, produced)
+
+    def test_word_timestamps_reach_the_model_and_the_json(self):
+        words = [SimpleNamespace(start=0.0, end=0.4, text="Привет")]
+        produced = [SimpleNamespace(start=0.0, end=2.0, text="Привет мир.",
+                                    words=words)]
+        model = FakeWhisperModel(produced)
+        stream = io.StringIO()
+
+        with self._audio_layer([{"start": 0, "end": 32000}]):
+            result = whisper.transcribe_with_progress(
+                model, Path("lecture.wav"), "ru", True, Reporter(True, stream))
+
+        self.assertTrue(model.calls[0]["word_timestamps"])
+        dumped = segments_to_dicts(result.segments, [], include_words=True,
+                                   include_raw=False)
+        self.assertEqual(dumped[0]["words"],
+                         [{"start": 0.0, "end": 0.4, "text": "Привет"}])
 
     def test_no_speech_reports_zero_totals_and_emits_no_progress(self):
         model = FakeWhisperModel([])
