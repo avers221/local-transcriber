@@ -1,14 +1,18 @@
-"""Whisper spec: pinned repository data, probe and offline loading."""
+"""Whisper spec: pinned repository data, probe, offline loading and progress."""
 
+import io
+import json
 import tempfile
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from huggingface_hub.errors import LocalEntryNotFoundError
 
 from core.errors import AppError, GPU_OUT_OF_MEMORY
+from core.reporting import Reporter
 from models import registry, whisper
 
 # The full Whisper language set, in faster-whisper's own order, plus "auto".
@@ -135,6 +139,107 @@ class WhisperLoadTests(unittest.TestCase):
                                  side_effect=MemoryError("no RAM left")):
             with self.assertRaises(MemoryError):
                 whisper.load(device="cpu")
+
+
+class FakeWhisperModel:
+    """Stands in for ``WhisperModel``: hands back a lazy segment generator."""
+
+    def __init__(self, segments):
+        self.segments = segments
+        self.calls = []
+
+    def transcribe(self, audio, **kwargs):
+        self.calls.append(kwargs)
+        return iter(self.segments), SimpleNamespace()
+
+
+class WhisperProgressTests(unittest.TestCase):
+    @contextmanager
+    def _audio_layer(self, chunks):
+        """The two collaborators the adapter reaches for before inference."""
+        with patch("faster_whisper.audio.decode_audio",
+                   return_value=[0.0] * 64000) as decode, \
+                patch("faster_whisper.vad.get_speech_timestamps",
+                      return_value=chunks):
+            yield decode
+
+    @staticmethod
+    def _events(stream):
+        return [json.loads(line) for line in stream.getvalue().splitlines()]
+
+    def test_totals_come_from_vad_and_every_segment_reports_progress(self):
+        # Two speech chunks, 0.0–2.0 s and 3.0–4.0 s: 3.0 s of speech in
+        # total, with a two-second pause between them.
+        chunks = [{"start": 0, "end": 32000}, {"start": 48000, "end": 64000}]
+        produced = [SimpleNamespace(start=0.0, end=2.0),
+                    SimpleNamespace(start=3.0, end=4.0)]
+        model = FakeWhisperModel(produced)
+        stream = io.StringIO()
+
+        with self._audio_layer(chunks) as decode:
+            result = whisper.transcribe_with_progress(
+                model, Path("lecture.wav"), "ru", False, Reporter(True, stream))
+
+        events = self._events(stream)
+        self.assertEqual([event["event"] for event in events],
+                         ["inference_total", "inference_progress",
+                          "inference_progress"])
+        self.assertEqual(events[0]["total_segments"], 2)
+        self.assertEqual(events[0]["total_audio_sec"], 3.0)
+        self.assertEqual([event["processed_segments"] for event in events[1:]],
+                         [1, 2])
+        self.assertEqual([event["processed_audio_sec"] for event in events[1:]],
+                         [2.0, 3.0])
+        self.assertTrue(all(event["total_segments"] == 2 for event in events[1:]))
+        self.assertTrue(all(event["total_audio_sec"] == 3.0
+                            for event in events[1:]))
+        self.assertTrue(all("inference_elapsed_sec" in event
+                            for event in events[1:]))
+        decode.assert_called_once()
+        self.assertEqual(model.calls[0]["language"], "ru")
+        self.assertTrue(model.calls[0]["vad_filter"])
+        self.assertFalse(model.calls[0]["word_timestamps"])
+        self.assertEqual(result.segments, produced)
+
+    def test_no_speech_reports_zero_totals_and_emits_no_progress(self):
+        model = FakeWhisperModel([])
+        stream = io.StringIO()
+
+        with self._audio_layer([]):
+            result = whisper.transcribe_with_progress(
+                model, Path("lecture.wav"), "ru", False, Reporter(True, stream))
+
+        events = self._events(stream)
+        self.assertEqual([event["event"] for event in events],
+                         ["inference_total"])
+        self.assertEqual(events[0]["total_segments"], 0)
+        self.assertEqual(events[0]["total_audio_sec"], 0.0)
+        self.assertEqual(result.segments, [])
+
+    def test_counters_reach_the_total_only_after_the_last_segment(self):
+        # Five minute-long speech chunks, thirty ten-second segments: Whisper
+        # yields more segments than VAD chunks, so counting segments would hit
+        # the ceiling after the fifth one and freeze every later update.
+        chunks = [{"start": index * 60 * 16000, "end": (index + 1) * 60 * 16000}
+                  for index in range(5)]
+        produced = [SimpleNamespace(start=float(index * 10),
+                                    end=float(index * 10 + 10))
+                    for index in range(30)]
+        stream = io.StringIO()
+
+        with self._audio_layer(chunks):
+            whisper.transcribe_with_progress(
+                FakeWhisperModel(produced), Path("lecture.wav"), "ru", False,
+                Reporter(True, stream))
+
+        progress = [event for event in self._events(stream)
+                    if event["event"] == "inference_progress"]
+        processed = [event["processed_segments"] for event in progress]
+        self.assertEqual(processed, sorted(processed))
+        self.assertEqual(processed[-1], 5)
+        self.assertNotIn(5, processed[:-1])
+        self.assertTrue(all(event["processed_audio_sec"] <= 300.0
+                            for event in progress))
 
 
 if __name__ == "__main__":

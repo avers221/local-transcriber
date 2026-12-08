@@ -1,15 +1,17 @@
-"""Whisper backend: pinned spec, offline probe and loading for the community
-CTranslate2 conversion.
+"""Whisper backend: pinned spec, offline probe, loading and progress.
 
 The weights are a third-party conversion of ``openai/whisper-large-v3-turbo``
-(MIT); the pinned revision keeps every run reproducible. Progress reporting is
-added here by a later step.
+(MIT); the pinned revision keeps every run reproducible. Dispatch from
+``stt.transcribe`` is added here by a later step.
 """
 
+import time
 from pathlib import Path
 
 from core.errors import AppError, GPU_OUT_OF_MEMORY
-from core.messages import GUI_MESSAGES
+from core.messages import GUI_MESSAGES, PROGRESS_MESSAGES
+
+SAMPLE_RATE = 16000
 
 NAME = "whisper"
 MODEL_ID = "dropbox-dash/faster-whisper-large-v3-turbo"
@@ -201,3 +203,57 @@ def _is_out_of_memory(exc: BaseException) -> bool:
     if isinstance(exc, MemoryError):
         return True
     return isinstance(exc, RuntimeError) and "memory" in str(exc).lower()
+
+
+class TranscriptionResult:
+    """Single-head result: Whisper has no separate raw-text head."""
+
+    def __init__(self, segments: list):
+        self.segments = segments
+
+
+def transcribe_with_progress(model, path, language, words, report):
+    """Decode once, take VAD totals, then report progress per segment.
+
+    The segment generator is the hook: unlike GigaAM there is nothing to
+    monkey-patch. Totals and counters are speech chunks — the unit GigaAM
+    reports too — so segments that share a chunk cannot push the progress
+    past its total and freeze the remaining updates.
+    """
+    from faster_whisper.audio import decode_audio
+    from faster_whisper.vad import get_speech_timestamps
+
+    audio = decode_audio(str(path))
+    chunks = get_speech_timestamps(audio)
+    total_segments = len(chunks)
+    total_audio_sec = (sum(chunk["end"] - chunk["start"] for chunk in chunks)
+                       / SAMPLE_RATE)
+    report.emit("inference_total",
+                PROGRESS_MESSAGES["vad_complete"].format(count=total_segments),
+                total_segments=total_segments, total_audio_sec=total_audio_sec)
+
+    started_at = time.monotonic()
+    pending, _info = model.transcribe(audio, language=language, vad_filter=True,
+                                      word_timestamps=words)
+
+    # Progress is counted in speech chunks, the way GigaAM counts its own VAD
+    # segments. Whisper can emit more segments than there are chunks, and a
+    # raw segment counter would hit the total early and freeze every update.
+    chunk_ends = [chunk["end"] / SAMPLE_RATE for chunk in chunks]
+    segments = []
+    covered = 0
+    processed_audio_sec = 0.0
+    for segment in pending:
+        segments.append(segment)
+        processed_audio_sec += segment.end - segment.start
+        while covered < total_segments and chunk_ends[covered] <= segment.end:
+            covered += 1
+        report.emit(
+            "inference_progress", PROGRESS_MESSAGES["batch_complete"],
+            processed_segments=covered,
+            total_segments=total_segments,
+            processed_audio_sec=processed_audio_sec,
+            total_audio_sec=total_audio_sec,
+            inference_elapsed_sec=time.monotonic() - started_at,
+        )
+    return TranscriptionResult(segments)
