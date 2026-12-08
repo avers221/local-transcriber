@@ -37,6 +37,19 @@ class ExportTests(unittest.TestCase):
             {"start": 0.0, "end": 1.0, "text": "Hello."},
         ])
 
+    def test_text_fields_are_stripped_of_the_padding_models_add(self):
+        # faster-whisper pads every segment with a leading space; the JSON is
+        # read by a later stage, so the fields must arrive trimmed.
+        segment = SimpleNamespace(start=0, end=1.2, text="  Hello. ")
+        raw = [SimpleNamespace(text=" hello  ")]
+
+        result = segments_to_dicts([segment], raw, include_words=False,
+                                   include_raw=True)
+
+        self.assertEqual(result, [
+            {"start": 0.0, "end": 1.2, "text": "Hello.", "raw_text": "hello"},
+        ])
+
     def test_whisper_words_expose_the_word_attribute(self):
         # faster-whisper's Word carries the token in ``word``, not ``text``.
         word = SimpleNamespace(start=0.1, end=0.3, word="Hello")

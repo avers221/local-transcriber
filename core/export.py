@@ -62,7 +62,9 @@ def segments_to_dicts(e2e_segments, raw_segments, include_words: bool,
         item = {
             "start": round(float(segment.start), 3),
             "end": round(float(segment.end), 3),
-            "text": segment.text,
+            # faster-whisper pads segments with a leading space; the JSON is
+            # read by a later stage, so both text fields arrive trimmed.
+            "text": segment.text.strip(),
         }
         words = getattr(segment, "words", None)
         if include_words and words:
@@ -74,7 +76,7 @@ def segments_to_dicts(e2e_segments, raw_segments, include_words: bool,
                 for word in words
             ]
         if include_raw and index < len(raw_segments):
-            item["raw_text"] = raw_segments[index].text
+            item["raw_text"] = raw_segments[index].text.strip()
         segments.append(item)
     return segments
 
