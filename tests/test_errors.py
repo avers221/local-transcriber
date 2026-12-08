@@ -10,6 +10,7 @@ class ErrorCatalogTests(unittest.TestCase):
     def test_catalog_contains_codes_for_cli_and_gui_failures(self):
         self.assertEqual(set(ERROR_MESSAGES) | set(WARNING_MESSAGES), {
             "input_not_found",
+            "input_required",
             "invalid_input_type",
             "media_tools_missing",
             "no_audio_stream",

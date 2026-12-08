@@ -11,12 +11,13 @@ from core.errors import AppError, MODEL_DOWNLOAD_FAILED
 from core.messages import DOWNLOAD_MESSAGES
 
 
-def prepare_model(report, *, cache_dir=None, files=MODEL_FILES):
+def prepare_model(report, *, cache_dir=None, files=MODEL_FILES,
+                  repo_id=MODEL_ID, revision=MODEL_REVISION):
     """Check the exact revision offline, downloading missing assets only."""
     from huggingface_hub import hf_hub_download
     from huggingface_hub.errors import LocalEntryNotFoundError
 
-    options = {"repo_id": MODEL_ID, "revision": MODEL_REVISION,
+    options = {"repo_id": repo_id, "revision": revision,
                "cache_dir": cache_dir}
     report.emit("stage", DOWNLOAD_MESSAGES["cache_check"],
                 stage="model_cache")

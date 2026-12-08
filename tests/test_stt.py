@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import stt
+from huggingface_hub.errors import LocalEntryNotFoundError
 from models import gigaam, registry
 from models.model_download import MODEL_REVISION
 from core.errors import (
@@ -422,6 +423,48 @@ class ModelFlagTests(unittest.TestCase):
                 stt.require_available_model("ghost")
         self.assertEqual(raised.exception.code, "model_unavailable")
         self.assertIn("ghost", str(raised.exception))
+
+
+class FetchModelTests(unittest.TestCase):
+    def test_fetch_model_prepares_the_registered_spec_and_reports_progress(self):
+        stream = io.StringIO()
+
+        def cached_or_missing(**kwargs):
+            if kwargs.get("local_files_only") and \
+                    kwargs["filename"] == "vad.safetensors":
+                raise LocalEntryNotFoundError("Missing")
+            return "cached"
+
+        args = stt.build_parser().parse_args(["--fetch-model", "gigaam"])
+        self.assertIsNone(args.input)
+        with patch("huggingface_hub.hf_hub_download",
+                   side_effect=cached_or_missing) as get:
+            stt.fetch_model(args.fetch_model, Reporter(True, stream))
+        online = [call for call in get.call_args_list
+                  if not call.kwargs.get("local_files_only")]
+        self.assertEqual([call.kwargs["filename"] for call in online],
+                         ["vad.safetensors"])
+        self.assertTrue(all(call.kwargs["repo_id"] == gigaam.MODEL_ID
+                            for call in get.call_args_list))
+        self.assertTrue(all(call.kwargs["revision"] == gigaam.MODEL_REVISION
+                            for call in get.call_args_list))
+        self.assertIn("model_downloading", stream.getvalue())
+
+    def test_unknown_model_name_is_an_error(self):
+        with self.assertRaises(AppError) as raised:
+            stt.fetch_model("missing", Reporter(True, io.StringIO()))
+        self.assertEqual(raised.exception.code, "model_unavailable")
+        with patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+            stt.build_parser().parse_args(["--fetch-model", "missing"])
+
+    def test_main_fetches_assets_instead_of_transcribing(self):
+        args = types.SimpleNamespace(input=None, group_sec=120, events=True,
+                                     model="gigaam", fetch_model="gigaam")
+        with patch("stt.argparse.ArgumentParser.parse_args", return_value=args), \
+                patch("stt.fetch_model") as fetch, patch("stt.run") as run:
+            stt.main()
+        fetch.assert_called_once()
+        run.assert_not_called()
 
 
 class SanitizeNameTests(unittest.TestCase):

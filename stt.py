@@ -21,9 +21,9 @@ from pathlib import Path
 from core.reporting import Reporter, format_duration
 from core.errors import (
     AppError, AUDIO_READ_FAILED, ERROR_MESSAGES, GPU_OUT_OF_MEMORY,
-    INPUT_NOT_FOUND, INVALID_INPUT_TYPE, MEDIA_TOOLS_MISSING, MODEL_UNAVAILABLE,
-    NO_AUDIO_STREAM, NO_SPEECH, OUTPUT_PERMISSION_DENIED, UNEXPECTED_ERROR,
-    WARNING_MESSAGES,
+    INPUT_NOT_FOUND, INPUT_REQUIRED, INVALID_INPUT_TYPE, MEDIA_TOOLS_MISSING,
+    MODEL_UNAVAILABLE, NO_AUDIO_STREAM, NO_SPEECH, OUTPUT_PERMISSION_DENIED,
+    UNEXPECTED_ERROR, WARNING_MESSAGES,
 )
 from models.model_download import MODEL_ID, MODEL_REVISION, prepare_model
 from models.gigaam_progress import transcribe_with_progress
@@ -190,15 +190,32 @@ def require_available_model(name: str) -> None:
         raise AppError(MODEL_UNAVAILABLE, name=name)
 
 
+def fetch_model(name: str, report: Reporter) -> None:
+    """Download the pinned assets of one registered model (explicit opt-in).
+
+    This is the only entry point that may fetch model files: nothing is ever
+    downloaded implicitly, and the GUI never calls it.
+    """
+    backend = get_model(name)
+    if backend is None:
+        raise AppError(MODEL_UNAVAILABLE, name=name)
+    prepare_model(report, files=backend.MODEL_FILES, repo_id=backend.MODEL_ID,
+                  revision=backend.MODEL_REVISION)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description=CLI_MESSAGES["description"])
-    ap.add_argument("input", type=Path, help=CLI_MESSAGES["input_help"])
+    ap.add_argument("input", type=Path, nargs="?",
+                    help=CLI_MESSAGES["input_help"])
     ap.add_argument("--language", default="ru",
                     help=CLI_MESSAGES["language_help"])
     ap.add_argument("--model", default=DEFAULT_MODEL,
                     choices=[model.NAME for model in known_models()],
                     help=CLI_MESSAGES["model_help"])
+    ap.add_argument("--fetch-model", dest="fetch_model",
+                    choices=[model.NAME for model in known_models()],
+                    help=CLI_MESSAGES["fetch_model_help"])
     ap.add_argument("--device", default="auto",
                     choices=["auto", "cpu", "cuda"],
                     help=CLI_MESSAGES["device_help"])
@@ -223,6 +240,10 @@ def main() -> None:
     try:
         with redirect_stdout(sys.stderr if args.events else sys.stdout):
             # Callers that build args by hand may omit optional flags.
+            fetch = getattr(args, "fetch_model", None)
+            if fetch:
+                fetch_model(fetch, report)
+                return
             require_available_model(getattr(args, "model", DEFAULT_MODEL))
             run(args, report)
     except (Exception, SystemExit) as exc:
@@ -240,6 +261,9 @@ def main() -> None:
 
 
 def run(args, report: Reporter) -> None:
+    if args.input is None:
+        # Service flags such as --fetch-model return before reaching this.
+        raise AppError(INPUT_REQUIRED)
     started_at = time.monotonic()
     report.emit("stage", CLI_MESSAGES["preparing"], stage="preparing")
 

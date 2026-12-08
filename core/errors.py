@@ -1,6 +1,7 @@
 """Stable diagnostic codes and user-facing messages."""
 
 INPUT_NOT_FOUND = "input_not_found"
+INPUT_REQUIRED = "input_required"
 INVALID_INPUT_TYPE = "invalid_input_type"
 MEDIA_TOOLS_MISSING = "media_tools_missing"
 NO_AUDIO_STREAM = "no_audio_stream"
@@ -17,6 +18,7 @@ NO_SPEECH = "no_speech"
 
 ERROR_MESSAGES = {
     INPUT_NOT_FOUND: "Файл «{path}» не найден.",
+    INPUT_REQUIRED: "Не указан входной файл: укажите аудио- или видеофайл.",
     INVALID_INPUT_TYPE: "На вход нужен аудио- или видеофайл, не JSON/MD.",
     MEDIA_TOOLS_MISSING: "Не найдены ffmpeg или ffprobe.",
     NO_AUDIO_STREAM: "В выбранном файле не найдена аудиодорожка.",
