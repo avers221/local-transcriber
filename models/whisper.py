@@ -1,10 +1,14 @@
-"""Whisper backend: pinned spec for the community CTranslate2 conversion.
+"""Whisper backend: pinned spec, offline probe and loading for the community
+CTranslate2 conversion.
 
 The weights are a third-party conversion of ``openai/whisper-large-v3-turbo``
-(MIT); the pinned revision keeps every run reproducible. Loading and progress
-instrumentation are added next to this spec by later steps.
+(MIT); the pinned revision keeps every run reproducible. Progress reporting is
+added here by a later step.
 """
 
+from pathlib import Path
+
+from core.errors import AppError, GPU_OUT_OF_MEMORY
 from core.messages import GUI_MESSAGES
 
 NAME = "whisper"
@@ -124,6 +128,14 @@ LANGUAGES = (
 )
 
 
+def _cached(name: str) -> str:
+    """Locate one pinned file in the local cache; never opens a connection."""
+    from huggingface_hub import hf_hub_download
+
+    return hf_hub_download(filename=name, repo_id=MODEL_ID,
+                           revision=MODEL_REVISION, local_files_only=True)
+
+
 def is_available() -> bool:
     """True when every pinned file already sits in the local HF cache.
 
@@ -131,13 +143,61 @@ def is_available() -> bool:
     Hub client never opens a connection, so a missing model simply stays
     unlisted instead of triggering a download.
     """
-    from huggingface_hub import hf_hub_download
     from huggingface_hub.errors import LocalEntryNotFoundError
 
     for name in MODEL_FILES:
         try:
-            hf_hub_download(filename=name, repo_id=MODEL_ID,
-                            revision=MODEL_REVISION, local_files_only=True)
+            _cached(name)
         except LocalEntryNotFoundError:
             return False
     return True
+
+
+def snapshot_dir() -> Path:
+    """The local snapshot directory that ``prepare_model`` populated.
+
+    Resolving it through the Hub client with ``local_files_only=True`` means
+    the path comes from the cache layout without ever touching the network.
+    """
+    return Path(_cached(MODEL_FILES[0])).parent
+
+
+def resolve_device(device: str) -> str:
+    """Turn ``auto`` into the hardware actually present.
+
+    The CLI reports the concrete device, so the mapping has to happen before
+    the model is built rather than inside CTranslate2.
+    """
+    if device != "auto":
+        return device
+    import ctranslate2
+    return "cuda" if ctranslate2.get_cuda_device_count() else "cpu"
+
+
+def compute_type_for(device: str) -> str:
+    """int8 keeps CPU runs fast; float16 is what CUDA is fast at."""
+    return "float16" if device == "cuda" else "int8"
+
+
+def load(*, device: str):
+    """Build the model from the local snapshot, never from the network."""
+    from faster_whisper import WhisperModel
+
+    device = resolve_device(device)
+    try:
+        return WhisperModel(str(snapshot_dir()), device=device,
+                            compute_type=compute_type_for(device),
+                            local_files_only=True)
+    except (MemoryError, RuntimeError) as exc:
+        # CTranslate2 has no OOM exception of its own: allocation failures
+        # surface as MemoryError, CUDA ones as RuntimeError with the driver
+        # message. Anything else keeps its own error.
+        if device != "cuda" or not _is_out_of_memory(exc):
+            raise
+        raise AppError(GPU_OUT_OF_MEMORY) from exc
+
+
+def _is_out_of_memory(exc: BaseException) -> bool:
+    if isinstance(exc, MemoryError):
+        return True
+    return isinstance(exc, RuntimeError) and "memory" in str(exc).lower()
