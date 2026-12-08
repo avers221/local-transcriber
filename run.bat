@@ -12,6 +12,11 @@ pause
 exit /b 1
 
 :run
+rem CTranslate2 opens cublas64_12.dll by name; on a CUDA build those DLLs
+rem ship inside the nvidia-* pip packages, so put them on PATH first.
+set "NVIDIA_LIBS="
+for /f "delims=" %%L in ('.venv\Scripts\python.exe nvidia_path.py 2^>nul') do set "NVIDIA_LIBS=%%L"
+if defined NVIDIA_LIBS set "PATH=%NVIDIA_LIBS%;%PATH%"
 ".venv\Scripts\python.exe" gui.py
 if errorlevel 1 goto :crashed
 exit /b 0

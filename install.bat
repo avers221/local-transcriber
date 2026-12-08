@@ -78,6 +78,17 @@ echo   Проверяю и устанавливаю PyTorch (CPU ~0,2 ГБ; CUDA
 "%VPY%" install_torch.py "%MODE%" Windows
 if errorlevel 1 goto :pip_fail
 
+rem ---- CUDA runtime for CTranslate2 ------------------------------------------
+rem On a CUDA build the cuBLAS/cuDNN DLLs ship inside the nvidia-* pip
+rem packages. CTranslate2 (Whisper on the GPU) opens them by name, so put
+rem those directories on PATH before anything else runs.
+set "NVIDIA_LIBS="
+for /f "delims=" %%L in ('%VPY% nvidia_path.py 2^>nul') do set "NVIDIA_LIBS=%%L"
+if defined NVIDIA_LIBS (
+    set "PATH=%NVIDIA_LIBS%;%PATH%"
+    echo   CUDA-библиотеки добавлены в PATH.
+)
+
 rem ---- kernel + GUI requirements --------------------------------------------
 echo   Ставлю остальные зависимости (ядро + графическая оболочка)…
 "%VPY%" -m pip install -r requirements.txt -r requirements-gui.txt
@@ -85,7 +96,7 @@ if errorlevel 1 goto :pip_fail
 
 rem ---- verify ----------------------------------------------------------------
 echo   Проверяю установку…
-"%VPY%" -c "import torch, transformers, soundfile, sentencepiece, omegaconf, tqdm, hf_xet, huggingface_hub; from PyQt6 import QtCore; print('   torch', torch.__version__, '— ОК; CUDA доступна:', torch.cuda.is_available()); print('   Hugging Face Hub', huggingface_hub.__version__, ', hf-xet — ОК')"
+"%VPY%" -c "import torch, transformers, soundfile, sentencepiece, omegaconf, tqdm, hf_xet, huggingface_hub, faster_whisper, ctranslate2; from PyQt6 import QtCore; print('   torch', torch.__version__, '— ОК; CUDA доступна:', torch.cuda.is_available()); print('   faster-whisper', faster_whisper.__version__, ', ctranslate2', ctranslate2.__version__, '— ОК'); print('   Hugging Face Hub', huggingface_hub.__version__, ', hf-xet — ОК')"
 if errorlevel 1 goto :verify_fail
 
 :final

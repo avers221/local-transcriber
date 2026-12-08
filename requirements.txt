@@ -10,3 +10,8 @@ soundfile
 sentencepiece
 omegaconf
 tqdm
+# Whisper-бэкенд (опциональная вторая модель).
+faster-whisper>=1.2,<2
+# av<19 обязателен: PyAV 19 убрал metadata_errors из av.open, а
+# faster-whisper 1.2.1 его передаёт — decode_audio падает с TypeError.
+av>=14,<19

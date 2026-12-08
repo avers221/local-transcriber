@@ -113,6 +113,16 @@ echo "== Проверка и установка сборки PyTorch (CPU ~0,2 �
 "$VPY" install_torch.py "$MODE" "$OS" \
     || die "не удалось установить или проверить требуемую сборку PyTorch."
 
+# On a CUDA build the cuBLAS/cuDNN runtime lives in the nvidia-* pip packages.
+# CTranslate2 (Whisper on the GPU) opens them by soname, and the loader ignores
+# LD_LIBRARY_PATH after Python starts — so expose the directories before the
+# verification step and everything that follows in this shell.
+NVIDIA_LIBS=$("$VPY" nvidia_path.py 2>/dev/null)
+if [ -n "$NVIDIA_LIBS" ]; then
+    export LD_LIBRARY_PATH="$NVIDIA_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    echo "  CUDA-библиотеки добавлены в LD_LIBRARY_PATH."
+fi
+
 # ------------------------------------------- kernel + GUI requirements ------
 
 echo "== Установка остальных зависимостей (ядро + графическая оболочка)"
@@ -124,9 +134,11 @@ echo "== Установка остальных зависимостей (ядр�
 echo "== Проверка установки"
 "$VPY" - <<'EOF' || die "проверка не прошла — см. сообщения выше."
 import torch, transformers, soundfile, sentencepiece, omegaconf, tqdm, hf_xet, huggingface_hub
+import faster_whisper, ctranslate2
 from PyQt6 import QtCore  # proves the Qt native libraries load
 print(f"  torch {torch.__version__}, transformers {transformers.__version__} — ОК")
 print(f"  CUDA доступна: {torch.cuda.is_available()}")
+print(f"  faster-whisper {faster_whisper.__version__}, ctranslate2 {ctranslate2.__version__} — ОК")
 print(f"  Hugging Face Hub {huggingface_hub.__version__}, hf-xet — ОК")
 EOF
 

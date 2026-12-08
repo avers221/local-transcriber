@@ -1,9 +1,15 @@
+import io
+import os
+import tempfile
 import unittest
 import subprocess
+from contextlib import redirect_stdout
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import call, patch
 
 import install_torch
+import nvidia_path
 
 
 class TorchInstallTests(unittest.TestCase):
@@ -110,6 +116,69 @@ class TorchInstallTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "CUDA-сборка"):
                 install_torch.ensure_torch("cuda", "Linux")
         self.assertIn("--force-reinstall", run.call_args.args[0])
+
+
+class NvidiaLibraryPathTests(unittest.TestCase):
+    """CTranslate2 loads cuBLAS/cuDNN by soname; find them for the scripts."""
+
+    @staticmethod
+    def _site_packages(directory, *relative_dirs):
+        root = Path(directory) / "site-packages"
+        for relative in relative_dirs:
+            (root / relative).mkdir(parents=True, exist_ok=True)
+        return root
+
+    def test_only_nvidia_library_directories_are_collected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._site_packages(
+                directory, "nvidia/cublas/lib", "nvidia/cudnn/lib",
+                "nvidia/cuda_runtime/include", "torch/lib", "nvidia/nvtx/lib")
+            found = nvidia_path.library_dirs(root)
+            self.assertEqual([path.relative_to(root).as_posix() for path in found],
+                             ["nvidia/cublas/lib", "nvidia/cudnn/lib",
+                              "nvidia/nvtx/lib"])
+
+    def test_environment_without_cuda_wheels_has_nothing_to_expose(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._site_packages(directory, "torch/lib")
+            self.assertEqual(nvidia_path.library_dirs(root), [])
+            self.assertEqual(nvidia_path.loader_value(root), "")
+
+    def test_missing_site_packages_directory_is_not_an_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "absent"
+            self.assertEqual(nvidia_path.library_dirs(root), [])
+            self.assertEqual(nvidia_path.loader_value(root), "")
+
+    def test_loader_value_joins_with_the_platform_separator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._site_packages(directory, "nvidia/cublas/lib",
+                                       "nvidia/cudnn/lib")
+            expected = os.pathsep.join(
+                [str(root / "nvidia/cublas/lib"), str(root / "nvidia/cudnn/lib")])
+            self.assertEqual(nvidia_path.loader_value(root), expected)
+
+    def test_main_prints_one_line_for_the_shell_to_capture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._site_packages(directory, "nvidia/cublas/lib")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                nvidia_path.main([str(root)])
+            self.assertEqual(out.getvalue().splitlines(),
+                             [str(root / "nvidia/cublas/lib")])
+
+    def test_main_defaults_to_the_interpreters_own_site_packages(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            nvidia_path.main([])
+        for entry in filter(None, out.getvalue().strip().split(os.pathsep)):
+            path = Path(entry)
+            self.assertTrue(path.is_dir(), entry)
+            self.assertIn("nvidia", path.parts)
+
+    def test_main_rejects_more_than_one_argument(self):
+        with self.assertRaises(SystemExit):
+            nvidia_path.main(["one", "two"])
 
 
 if __name__ == "__main__":
