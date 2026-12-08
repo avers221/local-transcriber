@@ -15,6 +15,8 @@ MODEL_FILES = (
     "config.json", "model.bin", "preprocessor_config.json",
     "tokenizer.json", "vocabulary.json",
 )
+# Recorded in the JSON so a later reader knows how segments were produced.
+SEGMENTATION = "vad (silero v6 bundled with faster-whisper, vad_filter=True)"
 
 # "auto" first: for a table this long the top entry is the reachable default.
 LANGUAGES = (

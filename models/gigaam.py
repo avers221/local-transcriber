@@ -13,6 +13,8 @@ MODEL_FILES = (
     "raw_tokenizer.model", "vad_config.json", "vad.safetensors",
     "model.safetensors",
 )
+# Recorded in the JSON so a later reader knows how segments were produced.
+SEGMENTATION = "vad (built into the model's transcribe_longform)"
 
 
 def is_available() -> bool:

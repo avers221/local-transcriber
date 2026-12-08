@@ -8,9 +8,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from stt import run
+from core.errors import AppError
 from core.export import (build_json, build_markdown, output_paths_for,
                          save_outputs, segments_to_dicts)
 from core.reporting import Reporter
+from models import whisper
 from models.model_download import MODEL_REVISION
 
 
@@ -179,6 +181,42 @@ class ExportTests(unittest.TestCase):
             emitted = [json.loads(line) for line in events.getvalue().splitlines()]
             self.assertIn("warning", [event["event"] for event in emitted])
             self.assertEqual(emitted[-1]["event"], "completed")
+
+    def test_run_writes_the_selected_model_spec_into_the_json(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "lecture.wav"
+            source.touch()
+            segment = SimpleNamespace(start=0, end=5, text="A lecture.", words=[])
+            events = io.StringIO()
+            args = argparse.Namespace(input=source, group_sec=120, words=False,
+                                      no_raw=False, language="ru", device="cpu",
+                                      model="whisper")
+
+            with patch("stt.probe_duration", return_value=5), \
+                    patch("stt.transcribe", return_value=([segment], [], "cpu")):
+                run(args, Reporter(True, events))
+
+            json_path, md_path = output_paths_for(source)
+            payload = json.loads(json_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["processing"]["model"], whisper.MODEL_ID)
+            self.assertEqual(payload["processing"]["model_revision"],
+                             whisper.MODEL_REVISION)
+            self.assertEqual(payload["processing"]["segmentation"],
+                             whisper.SEGMENTATION)
+            self.assertIn(whisper.MODEL_ID, md_path.read_text(encoding="utf-8"))
+
+    def test_json_segmentation_defaults_to_the_pinned_gigaam_value(self):
+        data = build_json(Path("lecture.wav"), 140, "model", "ru", "cpu", [])
+        self.assertEqual(data["processing"]["segmentation"],
+                         "vad (built into the model's transcribe_longform)")
+
+    def test_run_rejects_an_unknown_model_name(self):
+        args = argparse.Namespace(input=Path("lecture.wav"), group_sec=120,
+                                  words=False, no_raw=False, language="ru",
+                                  device="cpu", model="missing")
+        with self.assertRaises(AppError) as raised:
+            run(args, Reporter(True, io.StringIO()))
+        self.assertEqual(raised.exception.code, "model_unavailable")
 
     def test_run_does_not_emit_completed_when_output_save_fails(self):
         with tempfile.TemporaryDirectory() as directory:

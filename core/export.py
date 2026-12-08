@@ -7,7 +7,7 @@ import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from models.model_download import MODEL_REVISION
+from models.gigaam import MODEL_REVISION, SEGMENTATION as DEFAULT_SEGMENTATION
 
 SCHEMA_VERSION = "1.0"
 
@@ -79,7 +79,8 @@ def segments_to_dicts(e2e_segments, raw_segments, include_words: bool,
 
 
 def build_json(source: Path, duration: float, model_id: str, language: str,
-               device: str, segments: list, model_revision: str = MODEL_REVISION) -> dict:
+               device: str, segments: list, model_revision: str = MODEL_REVISION,
+               segmentation: str = DEFAULT_SEGMENTATION) -> dict:
     return {
         "schema_version": SCHEMA_VERSION,
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -89,7 +90,7 @@ def build_json(source: Path, duration: float, model_id: str, language: str,
             "model_revision": model_revision,
             "language": language,
             "device": device,
-            "segmentation": "vad (built into the model's transcribe_longform)",
+            "segmentation": segmentation,
         },
         "segments": segments,
     }

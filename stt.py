@@ -179,15 +179,17 @@ def transcribe(path: Path, language: str, device: str, fp16: bool,
     return e2e, raw, device
 
 
-def require_available_model(name: str) -> None:
+def require_available_model(name: str):
     """--model must name a registered backend whose assets are already local.
 
-    The code is deliberately generic: the CLI reports an unusable model, not
-    a diagnosis of one particular backend.
+    Returns the backend for immediate use. The error code is deliberately
+    generic: the CLI reports an unusable model, not a diagnosis of one
+    particular backend.
     """
     backend = get_model(name)
     if backend is None or not backend.is_available():
         raise AppError(MODEL_UNAVAILABLE, name=name)
+    return backend
 
 
 def fetch_model(name: str, report: Reporter) -> None:
@@ -244,8 +246,9 @@ def main() -> None:
             if fetch:
                 fetch_model(fetch, report)
                 return
-            require_available_model(getattr(args, "model", DEFAULT_MODEL))
-            run(args, report)
+            backend = require_available_model(
+                getattr(args, "model", DEFAULT_MODEL))
+            run(args, report, spec=backend)
     except (Exception, SystemExit) as exc:
         code = exc.code if isinstance(exc, AppError) else UNEXPECTED_ERROR
         if isinstance(exc, AppError):
@@ -260,10 +263,16 @@ def main() -> None:
         raise SystemExit(1)
 
 
-def run(args, report: Reporter) -> None:
+def run(args, report: Reporter, spec=None) -> None:
     if args.input is None:
         # Service flags such as --fetch-model return before reaching this.
         raise AppError(INPUT_REQUIRED)
+    if spec is None:
+        # Direct callers (and hand-built args) resolve without an asset check.
+        name = getattr(args, "model", DEFAULT_MODEL)
+        spec = get_model(name)
+        if spec is None:
+            raise AppError(MODEL_UNAVAILABLE, name=name)
     started_at = time.monotonic()
     report.emit("stage", CLI_MESSAGES["preparing"], stage="preparing")
 
@@ -293,9 +302,11 @@ def run(args, report: Reporter) -> None:
 
     json_path, md_path = output_paths_for(src)
     json_content = json.dumps(
-        build_json(src, duration, MODEL_ID, args.language, device, segments),
+        build_json(src, duration, spec.MODEL_ID, args.language, device,
+                   segments, model_revision=spec.MODEL_REVISION,
+                   segmentation=spec.SEGMENTATION),
         ensure_ascii=False, indent=2)
-    markdown_content = build_markdown(src, duration, MODEL_ID, segments,
+    markdown_content = build_markdown(src, duration, spec.MODEL_ID, segments,
                                      args.group_sec)
     try:
         save_outputs(json_path, md_path, json_content, markdown_content)
