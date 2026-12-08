@@ -467,6 +467,33 @@ class FetchModelTests(unittest.TestCase):
         run.assert_not_called()
 
 
+class ListModelsTests(unittest.TestCase):
+    def test_list_models_event_lists_usable_models_with_languages(self):
+        stream = io.StringIO()
+        args = stt.build_parser().parse_args(["--list-models", "--events"])
+        self.assertIsNone(args.input)
+        with patch("stt.available_models", return_value=(gigaam, whisper)):
+            stt.list_models(Reporter(True, stream))
+        event = json.loads(stream.getvalue().splitlines()[-1])
+        self.assertEqual(event["event"], "models")
+        self.assertEqual([entry["name"] for entry in event["models"]],
+                         ["gigaam", "whisper"])
+        gigaam_entry = event["models"][0]
+        self.assertEqual(gigaam_entry["languages"][:1], [["ru", "Русский"]])
+        whisper_entry = event["models"][1]
+        self.assertIn(["ja", "Японский"], whisper_entry["languages"])
+
+    def test_main_lists_models_instead_of_transcribing(self):
+        args = types.SimpleNamespace(input=None, group_sec=120, events=True,
+                                     model="gigaam", fetch_model=None,
+                                     list_models=True)
+        with patch("stt.argparse.ArgumentParser.parse_args", return_value=args), \
+                patch("stt.list_models") as listing, patch("stt.run") as run:
+            stt.main()
+        listing.assert_called_once()
+        run.assert_not_called()
+
+
 class BackendDispatchTests(unittest.TestCase):
     def test_whisper_spec_yields_segments_without_raw_text(self):
         produced = [types.SimpleNamespace(start=0.0, end=2.0,

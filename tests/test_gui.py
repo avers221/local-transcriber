@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import QApplication
 from PyQt6.QtTest import QSignalSpy
 from PyQt6.QtCore import QProcess, Qt
 from gui import MainWindow
+from models import gigaam, whisper
 from ui.transcription_runner import TranscriptionRunner
 from core.errors import (
     ERROR_MESSAGES, GPU_OUT_OF_MEMORY, INPUT_NOT_FOUND, INVALID_INPUT_TYPE,
@@ -460,6 +461,107 @@ class GuiTests(unittest.TestCase):
         runner.invalid_event.connect(invalid.append)
         runner.consume_stdout(b'{"v":1,"message":"missing kind"}\n')
         self.assertEqual(len(invalid), 1)
+
+    def test_models_event_is_recognised_with_nested_languages(self):
+        runner = TranscriptionRunner()
+        received = []
+        invalid = []
+        runner.event_received.connect(received.append)
+        runner.invalid_event.connect(invalid.append)
+        event = {"v": 1, "event": "models", "message": "Доступные модели",
+                 "models": [{"name": "gigaam",
+                             "languages": [["ru", "Русский"]]}]}
+        runner.consume_stdout(
+            (json.dumps(event, ensure_ascii=False) + "\n").encode())
+        self.assertEqual(len(received), 1)
+        self.assertEqual(received[0]["models"][0]["name"], "gigaam")
+        self.assertEqual(invalid, [])
+
+    def test_malformed_models_event_does_not_reach_the_gui(self):
+        runner = TranscriptionRunner()
+        received = []
+        invalid = []
+        runner.event_received.connect(received.append)
+        runner.invalid_event.connect(invalid.append)
+        runner.consume_stdout(
+            b'{"v":1,"event":"models","message":"m","models":[{"languages":1}]}\n'
+            b'{"v":1,"event":"models","message":"m","models":"gigaam"}\n'
+        )
+        self.assertEqual(received, [])
+        self.assertEqual(len(invalid), 2)
+
+    def test_model_selector_appears_for_two_models_and_hides_for_one(self):
+        window = MainWindow()
+        page = window.ready_page
+        self.assertTrue(page.model_combo.isHidden())
+        self.assertTrue(page.model_label.isHidden())
+        window._on_event(self._models_event(["gigaam", "whisper"]))
+        self.assertFalse(page.model_combo.isHidden())
+        self.assertEqual(page.model_combo.count(), 2)
+        self.assertEqual(page.model_combo.currentData(), "gigaam")
+        window._on_event(self._models_event(["gigaam"]))
+        self.assertTrue(page.model_combo.isHidden())
+        self.assertEqual(page.model_combo.count(), 1)
+        window.close()
+
+    def test_language_combo_is_rebuilt_from_the_selected_model(self):
+        window = MainWindow()
+        page = window.ready_page
+        self.assertEqual(page.language_combo.count(), 22)
+        window._on_event(self._models_event(["gigaam", "whisper"]))
+        page.model_combo.setCurrentIndex(1)
+        whisper_codes = [page.language_combo.itemData(i)
+                         for i in range(page.language_combo.count())]
+        self.assertEqual(len(whisper_codes), len(whisper.LANGUAGES))
+        self.assertIn("ja", whisper_codes)
+        self.assertEqual(page.language_combo.currentData(), "ru")
+        page.model_combo.setCurrentIndex(0)
+        gigaam_codes = [page.language_combo.itemData(i)
+                        for i in range(page.language_combo.count())]
+        self.assertEqual(len(gigaam_codes), 22)
+        self.assertIn("tt", gigaam_codes)
+        window.close()
+
+    def test_model_listing_uses_its_own_switch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker = Path(directory) / "worker.py"
+            worker.write_text("import time; time.sleep(30)", encoding="utf-8")
+            runner = TranscriptionRunner()
+            runner.start_list_models(worker)
+            self.assertEqual(runner.process.arguments(), [
+                "-u", str(worker), "--list-models", "--events",
+            ])
+            runner.stop()
+
+    def test_model_discovery_starts_the_listing_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker = Path(directory) / "worker.py"
+            worker.write_text("import time; time.sleep(30)", encoding="utf-8")
+            window = MainWindow()
+            window.start_model_discovery(worker)
+            self.assertEqual(window.model_lister.process.arguments(), [
+                "-u", str(worker), "--list-models", "--events",
+            ])
+            window.close()
+
+    def test_model_listing_events_reach_the_ready_page(self):
+        window = MainWindow()
+        event = self._models_event(["gigaam", "whisper"])
+        window.model_lister.consume_stdout(
+            (json.dumps(event, ensure_ascii=False) + "\n").encode())
+        self.assertFalse(window.ready_page.model_combo.isHidden())
+        self.assertEqual(window.ready_page.model_combo.count(), 2)
+        window.close()
+
+    @staticmethod
+    def _models_event(names):
+        languages = {
+            "gigaam": [list(pair) for pair in gigaam.LANGUAGES],
+            "whisper": [list(pair) for pair in whisper.LANGUAGES],
+        }
+        return {"v": 1, "event": "models", "message": "Доступные модели",
+                "models": [{"name": name, "languages": languages[name]}
+                           for name in names]}
 
     def test_wrong_event_field_types_are_rejected(self):
         runner = TranscriptionRunner()

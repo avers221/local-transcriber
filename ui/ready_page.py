@@ -8,20 +8,7 @@ from PyQt6.QtWidgets import (
     QLabel, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
 from core.errors import ERROR_MESSAGES, INPUT_NOT_FOUND, INVALID_INPUT_TYPE
-from core.messages import GUI_MESSAGES
-
-
-LANGUAGE_KEYS = (
-    ("ru", "language_ru"), ("en", "language_en"), ("kk", "language_kk"),
-    ("ky", "language_ky"), ("uz", "language_uz"), ("be", "language_be"),
-    ("fr", "language_fr"), ("es", "language_es"), ("ba", "language_ba"),
-    ("ka", "language_ka"), ("hy", "language_hy"), ("ro", "language_ro"),
-    ("tk", "language_tk"), ("az", "language_az"), ("tg", "language_tg"),
-    ("de", "language_de"), ("it", "language_it"), ("nl", "language_nl"),
-    ("pl", "language_pl"), ("pt", "language_pt"), ("tt", "language_tt"),
-    ("auto", "language_auto"),
-)
-LANGUAGES = tuple((code, GUI_MESSAGES[key]) for code, key in LANGUAGE_KEYS)
+from core.messages import GUI_MESSAGES, LANGUAGE_KEYS
 
 
 class DropArea(QFrame):
@@ -94,6 +81,15 @@ class ReadyPage(QWidget):
         settings = QGridLayout()
         settings.setHorizontalSpacing(12)
         settings.setVerticalSpacing(10)
+        # The model row stays hidden while only one model is usable.
+        self.model_label = QLabel(GUI_MESSAGES["model_label"])
+        self.model_combo = QComboBox()
+        self.model_combo.hide()
+        self.model_label.hide()
+        self._model_languages: dict[str, list[tuple[str, str]]] = {}
+        self.model_combo.currentIndexChanged.connect(self._rebuild_languages)
+        settings.addWidget(self.model_label, 0, 0)
+        settings.addWidget(self.model_combo, 0, 1)
         self.language_combo = QComboBox()
         for code, key in LANGUAGE_KEYS:
             self.language_combo.addItem(GUI_MESSAGES[key], code)
@@ -102,10 +98,10 @@ class ReadyPage(QWidget):
         for code, key in (("auto", "device_auto"), ("cpu", "device_cpu"),
                           ("cuda", "device_cuda")):
             self.device_combo.addItem(GUI_MESSAGES[key], code)
-        settings.addWidget(QLabel(GUI_MESSAGES["language_label"]), 0, 0)
-        settings.addWidget(self.language_combo, 0, 1)
-        settings.addWidget(QLabel(GUI_MESSAGES["device_label"]), 0, 2)
-        settings.addWidget(self.device_combo, 0, 3)
+        settings.addWidget(QLabel(GUI_MESSAGES["language_label"]), 1, 0)
+        settings.addWidget(self.language_combo, 1, 1)
+        settings.addWidget(QLabel(GUI_MESSAGES["device_label"]), 1, 2)
+        settings.addWidget(self.device_combo, 1, 3)
         layout.addLayout(settings)
 
         self.advanced_toggle = QToolButton()
@@ -154,6 +150,40 @@ class ReadyPage(QWidget):
             "no_raw": not self.raw_checkbox.isChecked(),
         }
 
+    def set_models(self, models: list) -> None:
+        """Show the selector only when there is a real choice of models.
+
+        ``models`` is the payload of the CLI's ``models`` event: entries of
+        ``{"name", "languages"}`` where languages are [code, label] pairs.
+        """
+        self._model_languages = {
+            entry["name"]: [tuple(pair) for pair in entry["languages"]]
+            for entry in models
+        }
+        self.model_combo.blockSignals(True)
+        self.model_combo.clear()
+        for entry in models:
+            self.model_combo.addItem(entry["name"], entry["name"])
+        self.model_combo.blockSignals(False)
+        visible = len(models) >= 2
+        self.model_combo.setVisible(visible)
+        self.model_label.setVisible(visible)
+        self._rebuild_languages()
+
+    def _rebuild_languages(self) -> None:
+        """Fill the language list from the selected model's own table."""
+        languages = self._model_languages.get(self.model_combo.currentData())
+        if not languages:
+            return
+        current = self.language_combo.currentData()
+        self.language_combo.clear()
+        for code, label in languages:
+            self.language_combo.addItem(label, code)
+        index = self.language_combo.findData(current)
+        if index < 0:
+            index = self.language_combo.findData("auto")
+        self.language_combo.setCurrentIndex(max(index, 0))
+
     def set_selected_file(self, raw: str) -> bool:
         path = Path(raw).expanduser()
         if not path.is_file():
@@ -184,7 +214,7 @@ class ReadyPage(QWidget):
         for widget in (self.browse_btn, self.choose_another_btn,
                        self.drop_target, self.language_combo, self.device_combo,
                        self.advanced_toggle, self.start_btn, self.words_checkbox,
-                       self.group_sec_spin, self.raw_checkbox):
+                       self.group_sec_spin, self.raw_checkbox, self.model_combo):
             widget.setEnabled(not running)
 
     def set_status(self, message: str) -> None:

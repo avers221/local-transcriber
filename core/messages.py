@@ -33,6 +33,7 @@ GUI_MESSAGES = {
     "language_tooltip": "Если язык записи известен, выберите его явно для лучшего результата.",
     "language_label": "Язык записи:",
     "device_label": "Устройство:",
+    "model_label": "Модель:",
     "advanced_settings": "Дополнительные настройки",
     "word_timestamps": "Пословные временные метки",
     "raw_text": "Сохранять необработанный текст",
@@ -71,6 +72,19 @@ GUI_MESSAGES = {
     "device_cuda": "Видеокарта NVIDIA",
 }
 
+# The language codes GigaAM speaks, keyed by the GUI_MESSAGES entry that
+# labels them. Shared so the CLI can advertise the same list the GUI shows.
+LANGUAGE_KEYS = (
+    ("ru", "language_ru"), ("en", "language_en"), ("kk", "language_kk"),
+    ("ky", "language_ky"), ("uz", "language_uz"), ("be", "language_be"),
+    ("fr", "language_fr"), ("es", "language_es"), ("ba", "language_ba"),
+    ("ka", "language_ka"), ("hy", "language_hy"), ("ro", "language_ro"),
+    ("tk", "language_tk"), ("az", "language_az"), ("tg", "language_tg"),
+    ("de", "language_de"), ("it", "language_it"), ("nl", "language_nl"),
+    ("pl", "language_pl"), ("pt", "language_pt"), ("tt", "language_tt"),
+    ("auto", "language_auto"),
+)
+
 STAGE_MESSAGES = {
     "preparing": ("Проверка записи", "Проверяем звуковую дорожку."),
     "initializing": ("Подготовка распознавания", "Готовим необходимые библиотеки."),
@@ -92,6 +106,8 @@ CLI_MESSAGES = {
     "language_help": "язык записи: ru, en, ... или auto (по умолчанию ru; для лекций лучше указывать язык явно)",
     "model_help": "модель распознавания (по умолчанию gigaam)",
     "fetch_model_help": "скачать закреплённые файлы модели и выйти (без распознавания)",
+    "list_models_help": "перечислить доступные модели и выйти (без распознавания)",
+    "models_listed": "Доступные модели: {names}",
     "device_help": "устройство вычислений (по умолчанию auto)",
     "words_help": "добавить пословные временные метки в JSON",
     "group_sec_help": "длительность абзаца в Markdown, секунд (по умолчанию 120)",

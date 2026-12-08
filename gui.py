@@ -40,6 +40,11 @@ class MainWindow(QWidget):
         self.runner.failed_to_start.connect(self._on_proc_error)
         self.runner.process_error.connect(self._on_runtime_process_error)
 
+        # A second, short-lived child that only reports which models are usable.
+        # Its failures are silent: the GUI simply keeps the single-model view.
+        self.model_lister = TranscriptionRunner(self)
+        self.model_lister.event_received.connect(self._on_lister_event)
+
         self.json_path: Path | None = None
         self.md_path: Path | None = None
         self.started_at = 0.0
@@ -148,6 +153,16 @@ class MainWindow(QWidget):
     def _on_invalid_event(self, line: str) -> None:
         self._append_log(GUI_MESSAGES["invalid_event"].format(line=line))
 
+    def _on_lister_event(self, event: dict) -> None:
+        if event["event"] == "models":
+            self.ready_page.set_models(event["models"])
+
+    def start_model_discovery(self, script: Path = STT_SCRIPT) -> None:
+        """Ask the CLI which models are usable so the selector can be built."""
+        if self.model_lister.process is not None:
+            self.model_lister.stop()
+        self.model_lister.start_list_models(script)
+
     def _on_event(self, event: dict) -> None:
         kind = event["event"]
         if kind == "download_progress":
@@ -162,6 +177,8 @@ class MainWindow(QWidget):
             self._handle_completed(event)
         elif kind == "source":
             self.source_duration_sec = float(event["duration_sec"])
+        elif kind == "models":
+            self.ready_page.set_models(event["models"])
         elif kind == "warning":
             if event.get("code") == NO_SPEECH:
                 self.no_speech = True
@@ -313,12 +330,14 @@ class MainWindow(QWidget):
     def closeEvent(self, event) -> None:
         self.timer.stop()
         self.runner.stop()
+        self.model_lister.stop()
         event.accept()
 
 
 def main() -> None:
     app = QApplication(sys.argv)
     window = MainWindow()
+    window.start_model_discovery()
     window.show()
     sys.exit(app.exec())
 

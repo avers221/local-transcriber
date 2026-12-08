@@ -10,13 +10,14 @@ from core.reporting import LineBuffer
 
 _KNOWN_EVENTS = {
     "stage", "source", "device", "download_progress", "log", "warning",
-    "error", "inference_total", "inference_progress", "completed",
+    "error", "inference_total", "inference_progress", "completed", "models",
 }
 
 _EVENT_FIELDS = {
     "stage": {"stage": str, "message": str},
     "source": {"duration_sec": (int, float), "message": str},
     "device": {"device": str, "message": str},
+    "models": {"models": list, "message": str},
     "download_progress": {
         "file": str, "downloaded_bytes": int,
         "total_bytes": (int, type(None)), "bytes_per_sec": (int, float),
@@ -54,6 +55,25 @@ def _valid_event(event: dict) -> bool:
     if kind in ("error", "warning") and "code" in event:
         if not isinstance(event["code"], str) or not event["code"]:
             return False
+    if kind == "models" and not _valid_models(event["models"]):
+        return False
+    return True
+
+
+def _valid_models(models) -> bool:
+    """Each entry needs a name and a list of [code, label] language pairs."""
+    for entry in models:
+        if not isinstance(entry, dict):
+            return False
+        if not isinstance(entry.get("name"), str) or not entry["name"]:
+            return False
+        languages = entry.get("languages")
+        if not isinstance(languages, list):
+            return False
+        for pair in languages:
+            if (not isinstance(pair, (list, tuple)) or len(pair) != 2 or
+                    not all(isinstance(item, str) and item for item in pair)):
+                return False
     return True
 
 
@@ -77,6 +97,22 @@ class TranscriptionRunner(QObject):
               group_sec=120, no_raw=False):
         if self.process is not None:
             raise RuntimeError("A transcription process is already running")
+        arguments = ["-u", str(script), str(source), "--language", language,
+                     "--device", device, "--group-sec", str(group_sec)]
+        if words:
+            arguments.append("--words")
+        if no_raw:
+            arguments.append("--no-raw")
+        arguments.append("--events")
+        self._spawn(script, arguments)
+
+    def start_list_models(self, script):
+        """Run ``--list-models`` in its own short-lived child process."""
+        if self.process is not None:
+            raise RuntimeError("A process is already running")
+        self._spawn(script, ["-u", str(script), "--list-models", "--events"])
+
+    def _spawn(self, script, arguments):
         self.cancelled = False
         self.process_error_received = False
         self.stdout_buffer = LineBuffer()
@@ -90,13 +126,6 @@ class TranscriptionRunner(QObject):
         self.process = process
         process.setProcessEnvironment(env)
         process.setProgram(sys.executable)
-        arguments = ["-u", str(script), str(source), "--language", language,
-                     "--device", device, "--group-sec", str(group_sec)]
-        if words:
-            arguments.append("--words")
-        if no_raw:
-            arguments.append("--no-raw")
-        arguments.append("--events")
         process.setArguments(arguments)
         process.readyReadStandardOutput.connect(self._on_stdout)
         process.readyReadStandardError.connect(self._on_stderr)

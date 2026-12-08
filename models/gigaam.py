@@ -6,6 +6,8 @@ callables below simply hand the work back to it — which also keeps the
 ``patch("stt.*")`` seams the test suite relies on.
 """
 
+from core.messages import GUI_MESSAGES, LANGUAGE_KEYS
+
 NAME = "gigaam"
 MODEL_ID = "ai-sage/GigaAM-Multilingual-v2"
 MODEL_REVISION = "c9d7aee4afe99fcc50064ac3ebab35d7db6fbc36"
@@ -17,6 +19,8 @@ MODEL_FILES = (
 )
 # Recorded in the JSON so a later reader knows how segments were produced.
 SEGMENTATION = "vad (built into the model's transcribe_longform)"
+# Languages this backend accepts, as (code, label) pairs for the CLI event.
+LANGUAGES = tuple((code, GUI_MESSAGES[key]) for code, key in LANGUAGE_KEYS)
 
 
 def is_available() -> bool:

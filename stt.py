@@ -29,7 +29,8 @@ from core.errors import (
 )
 from models.model_download import MODEL_ID, MODEL_REVISION, prepare_model
 from models.gigaam_progress import transcribe_with_progress
-from models.registry import DEFAULT_MODEL, get_model, known_models
+from models.registry import (DEFAULT_MODEL, available_models, get_model,
+                             known_models)
 from core.export import (build_json, build_markdown, fmt_ts, output_paths_for,
                          sanitize_name, save_outputs, segments_to_dicts)
 from core.messages import CLI_MESSAGES
@@ -213,6 +214,21 @@ def fetch_model(name: str, report: Reporter) -> None:
                   revision=backend.MODEL_REVISION)
 
 
+def list_models(report: Reporter) -> None:
+    """Describe the usable models so the GUI can build its selector.
+
+    Only models whose assets are present locally are listed; the GUI must
+    never learn about a model it cannot run.
+    """
+    entries = [
+        {"name": backend.NAME,
+         "languages": [list(pair) for pair in backend.LANGUAGES]}
+        for backend in available_models()
+    ]
+    report.emit("models", CLI_MESSAGES["models_listed"].format(
+        names=", ".join(entry["name"] for entry in entries)), models=entries)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description=CLI_MESSAGES["description"])
@@ -226,6 +242,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--fetch-model", dest="fetch_model",
                     choices=[model.NAME for model in known_models()],
                     help=CLI_MESSAGES["fetch_model_help"])
+    ap.add_argument("--list-models", dest="list_models", action="store_true",
+                    help=CLI_MESSAGES["list_models_help"])
     ap.add_argument("--device", default="auto",
                     choices=["auto", "cpu", "cuda"],
                     help=CLI_MESSAGES["device_help"])
@@ -253,6 +271,9 @@ def main() -> None:
             fetch = getattr(args, "fetch_model", None)
             if fetch:
                 fetch_model(fetch, report)
+                return
+            if getattr(args, "list_models", False):
+                list_models(report)
                 return
             backend = require_available_model(
                 getattr(args, "model", DEFAULT_MODEL))
