@@ -27,19 +27,36 @@ this repository).
   as a `QProcess` and reads events. It does not import the model and must not.
 - `ui/` — PyQt pages and the child-process event runner; must not import model
   or inference dependencies.
-- `models/` — pinned model download and progress adapters.
+- `models/` — the backend registry (`registry.py`) plus the pinned backends
+  (`gigaam.py`, `whisper.py`), the download adapters and the progress
+  adapters. The registry is the only place that names a concrete model:
+  `BACKENDS` is ordered with the default first, `DEFAULT_MODEL` is
+  `gigaam.NAME`, and `get_model` / `known_models` / `available_models`
+  answer from the local cache without the network.
 - `core/` — shared errors, messages, reporting, and transcription exports.
 - `install.sh` / `install.bat` — create `.venv`, choose the PyTorch build
   (CUDA wheels from `download.pytorch.org` if NVIDIA is present; CPU
   otherwise; `--cpu` / `--cuda` force it), install both requirements files,
   and verify imports and ffmpeg. `run.sh` / `run.bat` just launch the GUI.
-  Keep all four scripts consistent with the README.
+  Both pairs also print `nvidia_path.py` onto the loader path
+  (`LD_LIBRARY_PATH`, `PATH`) before Python starts, because CTranslate2
+  opens `libcublas.so.12` by soname and the loader ignores that variable
+  once the process is up. Keep all four scripts consistent with the README.
 - `example/lecture_example.wav` and `example/expected/` — reference run.
   The transcription text must match after changes.
 
 ## Recognition
 
-The model is loaded with `transformers.AutoModel.from_pretrained(
+`stt.transcribe()` dispatches through the spec that `models.registry`
+provides: `--model` names a backend (`DEFAULT_MODEL` is gigaam),
+`require_available_model()` rejects anything whose pinned files are not in
+the local cache with the `model_unavailable` code, and the spec supplies
+`resolve_device`, `is_out_of_memory`, `load` and `transcribe_with_progress`.
+The GigaAM spec delegates those callables back into `stt.py`, which keeps the
+`patch("stt.*")` seams the test suite relies on.
+
+**GigaAM (default).** The model is loaded with
+`transformers.AutoModel.from_pretrained(
 "ai-sage/GigaAM-Multilingual-v2", trust_remote_code=True)`. The revision and
 the seven required files are pinned in `model_download.py`; the model is then
 constructed with `local_files_only=True`, so no network is needed by then.
@@ -51,10 +68,32 @@ pyannote are not required; the path was verified anonymously.
 
 There are two heads: `e2e` (with punctuation) and `raw` (without). Both are
 written into the segment as `text` and `raw_text`. `--words` adds word-level
-timestamps. Device: `--device auto|cpu|cuda`; fp16 is enabled only on GPU.
+timestamps.
 
-The model's `load_audio` converts audio to 16 kHz mono via ffmpeg, so anything
-ffmpeg can read is accepted, including video (audio track).
+**Whisper (`--model whisper`).** `models/whisper.py` wraps faster-whisper's
+`WhisperModel` over `dropbox-dash/faster-whisper-large-v3-turbo` (a third-party
+conversion, MIT), pinned to revision
+`0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf` and five files. `load()` builds it
+from the local snapshot only: int8 on CPU, float16 on CUDA. The weights are
+fetched exclusively by `--fetch-model whisper` — nothing is ever downloaded
+implicitly.
+
+It has a single head: segments carry `text` and never `raw_text`, so
+`--no-raw` is a no-op for it. Its language table is faster-whisper's full set
+(100 languages) plus `auto`. VAD is silero v6 bundled with faster-whisper
+(`vad_filter=True`), and CTranslate2 does its own chunking — again no custom
+chunking here. `av<19` in `requirements.txt` is mandatory: PyAV 19 removed
+`metadata_errors` from `av.open` while faster-whisper 1.2.1 still passes it.
+
+**Discovery.** `--list-models` emits a `models` event listing every backend
+whose files are already local together with its language table, then exits
+without transcribing. The GUI runs it in a second child process at startup
+and shows a model selector only when more than one model is usable.
+
+Device: `--device auto|cpu|cuda`; fp16 is enabled only on GPU.
+
+The GigaAM model's `load_audio` converts audio to 16 kHz mono via ffmpeg, so
+anything ffmpeg can read is accepted, including video (audio track).
 
 ## Output
 
@@ -74,7 +113,7 @@ the version: the JSON is read by a future LLM stage.
 Events are JSON Lines with `"v": 1` on stdout; unrelated output and tracebacks
 go to stderr. Event list: `stage`, `source`, `device`, `download_progress`,
 `log`, `warning`, `error`, `inference_total`, `inference_progress`,
-`completed`. The GUI does not parse CLI text; that approach was removed.
+`completed`, `models`. The GUI does not parse CLI text; that approach was removed.
 New `error` events include a stable `code` and user-facing `message`; `warning`
 events may include a stable `code` (including `no_speech`). Code additions are
 backward-compatible: the GUI accepts legacy events without a code and ignores
@@ -118,12 +157,14 @@ Done means: the new behavior is covered, the full suite is green (run the testco
 
 ## Environment
 
-Python 3.10+, ffmpeg and ffprobe on PATH, ~1.6 GB for the weights (HF cache),
-~6 GB of free RAM for CPU. GPU is optional.
+Python 3.10+, ffmpeg and ffprobe on PATH, ~1.5 GB for the GigaAM weights and
+~1.6 GB more for the optional Whisper model (both in the HF cache), ~6 GB of
+free RAM for CPU. GPU is optional; on CUDA the `nvidia-*` pip packages must be
+reachable through `LD_LIBRARY_PATH` / `PATH`, which `run.sh` and `run.bat` set.
 
 ## Deliberately absent
 
 Resuming interrupted runs, batch processing, a service or HTTP API,
-diarization, multiple models, configs. All of these were discussed and
+diarization, configs. All of these were discussed and
 deferred; if a task runs into one of them, it is better to say so than to add
 it silently.
