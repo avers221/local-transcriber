@@ -485,6 +485,12 @@ class ModelFlagTests(unittest.TestCase):
                     self.assertRaises(SystemExit):
                 parser.parse_args(["lecture.wav", "--model", "missing"])
 
+    def test_cli_description_does_not_name_a_single_model(self):
+        # The parser is shared by every backend; its description must not
+        # advertise one of them.
+        description = stt.build_parser().description
+        self.assertEqual(description, "Транскрибация аудио/видео в JSON и Markdown")
+
     def test_model_without_local_assets_is_refused_with_a_stable_code(self):
         ghost = types.SimpleNamespace(NAME="ghost", is_available=lambda: False)
         with patch.object(registry, "BACKENDS", (gigaam, ghost)):

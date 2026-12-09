@@ -72,8 +72,9 @@ GUI_MESSAGES = {
     "device_cuda": "Видеокарта NVIDIA",
 }
 
-# The language codes GigaAM speaks, keyed by the GUI_MESSAGES entry that
-# labels them. Shared so the CLI can advertise the same list the GUI shows.
+# GigaAM's language table: code -> the GUI_MESSAGES entry that labels it.
+# The GUI seeds its language combo from this tuple, then rebuilds the combo
+# from the per-model LANGUAGES tables delivered by the `models` event.
 LANGUAGE_KEYS = (
     ("ru", "language_ru"), ("en", "language_en"), ("kk", "language_kk"),
     ("ky", "language_ky"), ("uz", "language_uz"), ("be", "language_be"),
@@ -209,7 +210,7 @@ CLI_MESSAGES = {
     "model_loaded": "Модель загружена за {duration}",
     "recognizing_stage": "Распознавание (VAD и разбиение выполняются моделью)...",
     "transcription_done": "Распознавание выполнено за {duration} ({speed:.1f}x реального времени)",
-    "description": "Транскрибация аудио/видео через GigaAM-Multilingual-v2",
+    "description": "Транскрибация аудио/видео в JSON и Markdown",
     "input_help": "аудио- или видеофайл",
     "language_help": "язык записи: ru, en, ... или auto (по умолчанию ru; для лекций лучше указывать язык явно)",
     "model_help": "модель распознавания (по умолчанию gigaam)",
