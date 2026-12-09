@@ -13,6 +13,7 @@ OUTPUT_PERMISSION_DENIED = "output_permission_denied"
 UNEXPECTED_ERROR = "unexpected_error"
 PROCESS_START_FAILED = "process_start_failed"
 PROCESS_FAILED = "process_failed"
+PROCESS_KILLED = "process_killed"
 
 NO_SPEECH = "no_speech"
 
@@ -30,6 +31,7 @@ ERROR_MESSAGES = {
     UNEXPECTED_ERROR: "Процесс завершился с непредвиденной ошибкой.",
     PROCESS_START_FAILED: "Не удалось запустить процесс распознавания.",
     PROCESS_FAILED: "Процесс завершился с ошибкой без подробностей. Откройте «Подробности» для диагностики.",
+    PROCESS_KILLED: "Процесс был убит системой — вероятно, не хватило оперативной памяти. Подробности смотрите в журнале ядра: «journalctl -k».",
 }
 
 WARNING_MESSAGES = {

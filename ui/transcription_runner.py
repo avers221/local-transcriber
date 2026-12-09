@@ -84,7 +84,7 @@ class TranscriptionRunner(QObject):
     event_received = pyqtSignal(dict)
     invalid_event = pyqtSignal(str)
     stderr_line = pyqtSignal(str)
-    finished = pyqtSignal(int, bool)
+    finished = pyqtSignal(int, bool, bool)
     failed_to_start = pyqtSignal()
     process_error = pyqtSignal(str)
 
@@ -184,7 +184,7 @@ class TranscriptionRunner(QObject):
         if self.process is not None:
             self.consume_stderr(bytes(self.process.readAllStandardError()))
 
-    def _on_finished(self, code, _status):
+    def _on_finished(self, code, status):
         self._on_stdout()
         self._on_stderr()
         self.consume_stdout(b"", final=True)
@@ -193,7 +193,8 @@ class TranscriptionRunner(QObject):
         process, self.process = self.process, None
         if process is not None:
             process.deleteLater()
-        self.finished.emit(code, cancelled)
+        crashed = status == QProcess.ExitStatus.CrashExit
+        self.finished.emit(code, cancelled, crashed)
 
     def _on_error(self, error):
         if error == QProcess.ProcessError.Crashed:

@@ -14,7 +14,7 @@ from core.reporting import (InferenceEta, explain_download_warning,
 from ui.transcription_runner import TranscriptionRunner
 from core.errors import (
     ERROR_MESSAGES, INPUT_NOT_FOUND, NO_SPEECH,
-    PROCESS_FAILED, PROCESS_START_FAILED,
+    PROCESS_FAILED, PROCESS_KILLED, PROCESS_START_FAILED,
 )
 from ui.ready_page import ReadyPage
 from ui.processing_page import ProcessingPage
@@ -285,7 +285,7 @@ class MainWindow(QWidget):
         self._prepare_another_run()
         self.start()
 
-    def _on_finished(self, code: int, cancelled: bool) -> None:
+    def _on_finished(self, code: int, cancelled: bool, crashed: bool) -> None:
         self.timer.stop()
         self._set_running(False)
         self.processing_page.finish_progress()
@@ -297,6 +297,12 @@ class MainWindow(QWidget):
                 GUI_MESSAGES["cancelled_title"], cancelled_message)
             return
         if code != 0 or not self.completed:
+            # A crashed child with no error event behind it means an external
+            # SIGKILL (the OOM killer): a Python failure always exits with a
+            # normal status after emitting its error event first.
+            if crashed and self.error_code is None:
+                self._show_error(ERROR_MESSAGES[PROCESS_KILLED], PROCESS_KILLED)
+                return
             message = self.error_message or ERROR_MESSAGES[PROCESS_FAILED]
             self._show_error(message, self.error_code or PROCESS_FAILED)
             return

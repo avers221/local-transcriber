@@ -119,7 +119,7 @@ class GuiTests(unittest.TestCase):
         message = "synthetic error detail"
         window._on_event({"v": 1, "event": "error", "code": GPU_OUT_OF_MEMORY,
                           "message": message})
-        window._on_finished(1, False)
+        window._on_finished(1, False, False)
         self.assertIs(window.pages.currentWidget(), window.result_page)
         self.assertEqual(window.result_page.result_summary.text(), message)
         self.assertTrue(window.diagnostics.details_toggle.isChecked())
@@ -130,7 +130,7 @@ class GuiTests(unittest.TestCase):
         message = "synthetic wording may change"
         window._on_event({"v": 1, "event": "error", "code": GPU_OUT_OF_MEMORY,
                           "message": message})
-        window._on_finished(1, False)
+        window._on_finished(1, False, False)
         self.assertFalse(window.result_page.retry_cpu_btn.isHidden())
         self.assertTrue(window.result_page.retry_download_btn.isHidden())
         self.assertEqual(window.result_page.result_summary.text(), message)
@@ -139,11 +139,25 @@ class GuiTests(unittest.TestCase):
     def test_error_looking_stderr_does_not_enable_code_specific_recovery(self):
         window = MainWindow()
         window._on_stderr_line("CUDA out of memory")
-        window._on_finished(1, False)
+        window._on_finished(1, False, False)
         self.assertTrue(window.result_page.retry_cpu_btn.isHidden())
         self.assertTrue(window.result_page.retry_download_btn.isHidden())
         self.assertEqual(window.result_page.result_summary.text(),
                          ERROR_MESSAGES["process_failed"])
+        window.close()
+
+    def test_killed_child_without_error_event_reports_ram_hint(self):
+        # SIGKILL leaves no error event behind (unlike a Python exception,
+        # which exits normally with code 1 after emitting one).
+        window = MainWindow()
+        window._on_finished(9, False, True)
+        self.assertEqual(
+            window.result_page.result_summary.text(),
+            "Процесс был убит системой — вероятно, не хватило "
+            "оперативной памяти. Подробности смотрите в журнале ядра: "
+            "«journalctl -k».")
+        self.assertTrue(window.result_page.retry_cpu_btn.isHidden())
+        self.assertTrue(window.result_page.retry_download_btn.isHidden())
         window.close()
 
     def test_error_message_is_retained_after_diagnostic_log_limit(self):
@@ -156,7 +170,7 @@ class GuiTests(unittest.TestCase):
             window.runner.consume_stdout(
                 json.dumps({"v": 1, "event": "log", "message": f"later {index}"}).encode()
                 + b"\n")
-        window.runner.finished.emit(1, False)
+        window.runner.finished.emit(1, False, False)
         self.assertEqual(window.result_page.result_summary.text(), message)
         window.close()
 
@@ -181,7 +195,7 @@ class GuiTests(unittest.TestCase):
                 window._reset_run_state()
                 window._on_event({"v": 1, "event": "error", "code": code,
                                   "message": "Diagnostic message"})
-                window._on_finished(1, False)
+                window._on_finished(1, False, False)
                 self.assertEqual(not window.result_page.retry_cpu_btn.isHidden(), cpu_retry)
                 self.assertEqual(not window.result_page.retry_download_btn.isHidden(), download_retry)
         window.close()
@@ -813,6 +827,24 @@ print(json.dumps({{"v": 1, "event": "completed", "message": "done",
             self.assertTrue(finished.wait(5000))
             self.assertFalse(finished[0][1])
             self.assertIsNone(runner.process)
+
+    def test_runner_reports_a_system_killed_child_as_crashed(self):
+        # The OOM killer does exactly this: SIGKILL, no error event, exit
+        # status CrashExit. Cancellation is a separate path (runner.cancel).
+        with tempfile.TemporaryDirectory() as directory:
+            worker = Path(directory) / "worker.py"
+            worker.write_text("import time; time.sleep(30)", encoding="utf-8")
+            runner = TranscriptionRunner()
+            runner.start(worker, Path(directory) / "input.wav", "ru")
+            started = QSignalSpy(runner.process.started)
+            finished = QSignalSpy(runner.finished)
+            self.assertTrue(started.wait(5000))
+
+            runner.process.kill()
+
+            self.assertTrue(finished.wait(5000))
+            self.assertFalse(finished[0][1])
+            self.assertTrue(finished[0][2])
 
     def test_runner_stop_terminates_child(self):
         with tempfile.TemporaryDirectory() as directory:

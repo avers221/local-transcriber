@@ -22,6 +22,7 @@ class ErrorCatalogTests(unittest.TestCase):
             "unexpected_error",
             "process_start_failed",
             "process_failed",
+            "process_killed",
             "no_speech",
         })
 
