@@ -84,9 +84,19 @@ implicitly.
 
 It has a single head: segments carry `text` and never `raw_text`, so
 `--no-raw` is a no-op for it. Its language table is faster-whisper's full set
-(100 languages) plus `auto`. VAD is silero v6 bundled with faster-whisper
-(`vad_filter=True`), and CTranslate2 does its own chunking — again no custom
-chunking here. `av<19` in `requirements.txt` is mandatory: PyAV 19 removed
+(100 languages) plus `auto` (`auto` is mapped to `language=None`, the
+pipeline detects the language once). Long recordings go through
+faster-whisper's `BatchedInferencePipeline`: VAD, chunks of at most 30
+seconds, decoded in batches — the same shape as GigaAM's
+`transcribe_longform`, so segments run up to 30 s long. Do not go back to a
+single `model.transcribe()` call: it builds the log-Mel spectrum of the whole
+file in one pass (~42 MB per minute of audio, ~12.5 GB at five hours) and the
+OOM killer takes the process. Measured batched peak: ~1.8 GB after the model
+loads plus ~0.22 MB per second of audio (~5.7 GB at five hours);
+`stt.require_memory` refuses a run that cannot fit before it starts, using
+per-backend estimates (`required_memory_bytes`). OOM diagnosis:
+`journalctl -k | grep -i "out of memory"` (a SIGKILLed child surfaces in the
+GUI as `process_killed`). `av<19` in `requirements.txt` is mandatory: PyAV 19 removed
 `metadata_errors` from `av.open` while faster-whisper 1.2.1 still passes it.
 
 **Discovery.** `--list-models` emits a `models` event listing every backend
