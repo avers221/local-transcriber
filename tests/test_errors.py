@@ -23,6 +23,7 @@ class ErrorCatalogTests(unittest.TestCase):
             "process_start_failed",
             "process_failed",
             "process_killed",
+            "insufficient_memory",
             "no_speech",
         })
 
@@ -31,6 +32,7 @@ class ErrorCatalogTests(unittest.TestCase):
             "input_not_found": {"path": "input.wav"},
             "model_download_failed": {"filename": "model.safetensors"},
             "model_unavailable": {"name": "whisper"},
+            "insufficient_memory": {"required": "5.8", "available": "4.2"},
         }
         for code, message in ERROR_MESSAGES.items():
             with self.subTest(code=code):

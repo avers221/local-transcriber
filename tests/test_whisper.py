@@ -63,6 +63,14 @@ class WhisperSpecTests(unittest.TestCase):
     def test_registry_knows_the_whisper_backend(self):
         self.assertIs(registry.get_model("whisper"), whisper)
 
+    def test_peak_memory_estimate_matches_the_measured_profile(self):
+        # Measured on the batched pipeline: ~1.8 GB after the model loads
+        # plus ~0.22 MB per second of audio — 5.7 GiB at five hours.
+        five_hours = whisper.required_memory_bytes(18000)
+        self.assertAlmostEqual(five_hours / 1024 ** 3, 5.7, delta=0.1)
+        self.assertGreater(whisper.required_memory_bytes(60),
+                           whisper.required_memory_bytes(0))
+
 
 class WhisperLoadTests(unittest.TestCase):
     def _snapshot(self, directory):

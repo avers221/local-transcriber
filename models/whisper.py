@@ -212,6 +212,17 @@ def is_out_of_memory(exc: BaseException) -> bool:
     return isinstance(exc, RuntimeError) and "memory" in str(exc).lower()
 
 
+# Measured on the batched pipeline: ~1.8 GB RSS after the model loads plus
+# a peak of ~0.22 MB per second of audio (5.76 GB at five hours).
+MEMORY_BASE_BYTES = int(1.8 * 1024 ** 3)
+MEMORY_BYTES_PER_SEC = int(0.22 * 1024 ** 2)
+
+
+def required_memory_bytes(duration_sec: float) -> int:
+    """Peak RAM the batched pipeline needs for a recording this long."""
+    return MEMORY_BASE_BYTES + int(MEMORY_BYTES_PER_SEC * duration_sec)
+
+
 class TranscriptionResult:
     """Single-head result: Whisper has no separate raw-text head."""
 

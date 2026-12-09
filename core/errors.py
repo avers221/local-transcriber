@@ -14,6 +14,7 @@ UNEXPECTED_ERROR = "unexpected_error"
 PROCESS_START_FAILED = "process_start_failed"
 PROCESS_FAILED = "process_failed"
 PROCESS_KILLED = "process_killed"
+INSUFFICIENT_MEMORY = "insufficient_memory"
 
 NO_SPEECH = "no_speech"
 
@@ -32,6 +33,7 @@ ERROR_MESSAGES = {
     PROCESS_START_FAILED: "Не удалось запустить процесс распознавания.",
     PROCESS_FAILED: "Процесс завершился с ошибкой без подробностей. Откройте «Подробности» для диагностики.",
     PROCESS_KILLED: "Процесс был убит системой — вероятно, не хватило оперативной памяти. Подробности смотрите в журнале ядра: «journalctl -k».",
+    INSUFFICIENT_MEMORY: "Не хватает оперативной памяти: нужно примерно {required} ГБ, свободно {available} ГБ. Закройте лишние программы или разделите запись на части.",
 }
 
 WARNING_MESSAGES = {

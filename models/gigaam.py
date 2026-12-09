@@ -41,6 +41,17 @@ def is_out_of_memory(exc: BaseException) -> bool:
     return isinstance(exc, torch.cuda.OutOfMemoryError)
 
 
+# ~1.5 GB of weights plus the whole decoded waveform in RAM
+# (float32, 16 kHz mono: 64 KB per second of audio).
+MEMORY_BASE_BYTES = int(1.5 * 1024 ** 3)
+MEMORY_BYTES_PER_SEC = 64 * 1024
+
+
+def required_memory_bytes(duration_sec: float) -> int:
+    """Peak RAM the long-form pipeline needs for a recording this long."""
+    return MEMORY_BASE_BYTES + int(MEMORY_BYTES_PER_SEC * duration_sec)
+
+
 def load(report, *, device: str, fp16: bool):
     """Prepare the assets, then build the model offline through the CLI."""
     from transformers import AutoModel

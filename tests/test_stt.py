@@ -342,6 +342,75 @@ class CliOrchestrationTests(unittest.TestCase):
         warning = next(event for event in events if event["event"] == "warning")
         self.assertEqual(warning.get("code"), "no_speech")
 
+    def test_run_refuses_a_recording_that_cannot_fit_into_ram(self):
+        # 1,000,000 s of audio: ~220 GB by Whisper's measured estimate,
+        # more than any machine can have free. The refusal must come
+        # before the model is even loaded.
+        args = types.SimpleNamespace(
+            input=Path("input.wav"), language="en", device="cpu", words=False,
+            no_raw=False, group_sec=120,
+        )
+        with patch("stt.probe_duration", return_value=1_000_000.0), \
+             patch("stt.transcribe", return_value=([], [], "cpu")) as recognize, \
+             patch("stt.output_paths_for",
+                   return_value=(Path("out.json"), Path("out.md"))), \
+             patch("stt.save_outputs"), \
+             patch.object(Path, "is_file", return_value=True):
+            with self.assertRaises(AppError) as raised:
+                run(args, Reporter(True, io.StringIO()), spec=whisper)
+        self.assertEqual(raised.exception.code, "insufficient_memory")
+        recognize.assert_not_called()
+
+    def test_gigaam_run_also_refuses_a_recording_that_cannot_fit_into_ram(self):
+        # Same refusal for the default backend: it estimates its own peak
+        # (weights plus the decoded waveform).
+        args = types.SimpleNamespace(
+            input=Path("input.wav"), language="ru", device="cpu", words=False,
+            no_raw=False, group_sec=120,
+        )
+        with patch("stt.probe_duration", return_value=1_000_000.0), \
+             patch("stt.transcribe", return_value=([], [], "cpu")) as recognize, \
+             patch("stt.output_paths_for",
+                   return_value=(Path("out.json"), Path("out.md"))), \
+             patch("stt.save_outputs"), \
+             patch.object(Path, "is_file", return_value=True):
+            with self.assertRaises(AppError) as raised:
+                run(args, Reporter(True, io.StringIO()))
+        self.assertEqual(raised.exception.code, "insufficient_memory")
+        recognize.assert_not_called()
+
+    def test_run_starts_normally_when_memory_is_sufficient(self):
+        # Guard: the pre-flight check must never block a run that fits.
+        args = types.SimpleNamespace(
+            input=Path("input.wav"), language="en", device="cpu", words=False,
+            no_raw=False, group_sec=120,
+        )
+        with patch("stt.probe_duration", return_value=1.0), \
+             patch("stt.available_bytes", return_value=64 * 1024 ** 3), \
+             patch("stt.transcribe", return_value=([], [], "cpu")) as recognize, \
+             patch("stt.output_paths_for",
+                   return_value=(Path("out.json"), Path("out.md"))), \
+             patch("stt.save_outputs"), \
+             patch.object(Path, "is_file", return_value=True):
+            run(args, Reporter(True, io.StringIO()), spec=whisper)
+        recognize.assert_called_once()
+
+    def test_run_skips_the_memory_check_when_the_platform_has_no_probe(self):
+        # Guard: no free-memory number means trying, not refusing.
+        args = types.SimpleNamespace(
+            input=Path("input.wav"), language="en", device="cpu", words=False,
+            no_raw=False, group_sec=120,
+        )
+        with patch("stt.probe_duration", return_value=1_000_000.0), \
+             patch("stt.available_bytes", return_value=None), \
+             patch("stt.transcribe", return_value=([], [], "cpu")) as recognize, \
+             patch("stt.output_paths_for",
+                   return_value=(Path("out.json"), Path("out.md"))), \
+             patch("stt.save_outputs"), \
+             patch.object(Path, "is_file", return_value=True):
+            run(args, Reporter(True, io.StringIO()), spec=whisper)
+        recognize.assert_called_once()
+
     def test_unexpected_cli_failure_has_generic_code_and_keeps_traceback_on_stderr(self):
         stdout, stderr = io.StringIO(), io.StringIO()
         args = types.SimpleNamespace(group_sec=120, events=True)
@@ -495,6 +564,12 @@ class ListModelsTests(unittest.TestCase):
 
 
 class BackendDispatchTests(unittest.TestCase):
+    def test_gigaam_peak_memory_estimate_matches_the_documented_profile(self):
+        # ~1.5 GB of weights plus the decoded waveform (64 KB/s of audio):
+        # 2.6 GiB at five hours.
+        five_hours = gigaam.required_memory_bytes(18000)
+        self.assertAlmostEqual(five_hours / 1024 ** 3, 2.6, delta=0.1)
+
     def test_whisper_spec_yields_segments_without_raw_text(self):
         produced = [types.SimpleNamespace(start=0.0, end=2.0,
                                           text="Привет мир.", words=[])]

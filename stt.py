@@ -23,10 +23,12 @@ from pathlib import Path
 from core.reporting import Reporter, format_duration
 from core.errors import (
     AppError, AUDIO_READ_FAILED, ERROR_MESSAGES, GPU_OUT_OF_MEMORY,
-    INPUT_NOT_FOUND, INPUT_REQUIRED, INVALID_INPUT_TYPE, MEDIA_TOOLS_MISSING,
+    INPUT_NOT_FOUND, INPUT_REQUIRED, INSUFFICIENT_MEMORY,
+    INVALID_INPUT_TYPE, MEDIA_TOOLS_MISSING,
     MODEL_UNAVAILABLE, NO_AUDIO_STREAM, NO_SPEECH, OUTPUT_PERMISSION_DENIED,
     UNEXPECTED_ERROR, WARNING_MESSAGES,
 )
+from core.memory import available_bytes
 from models.model_download import MODEL_ID, MODEL_REVISION, prepare_model
 from models.gigaam_progress import transcribe_with_progress
 from models.registry import (DEFAULT_MODEL, available_models, get_model,
@@ -129,6 +131,24 @@ def load_model(factory, report: Reporter, **kwargs):
 def _is_gpu_out_of_memory(exc, device: str, spec) -> bool:
     """Backend OOM on the GPU only; CPU exhaustion keeps its own error."""
     return device == "cuda" and spec.is_out_of_memory(exc)
+
+
+def require_memory(spec, duration: float) -> None:
+    """Refuse a run that cannot fit into RAM instead of freezing the machine.
+
+    Each backend estimates its own peak from measured numbers. When the
+    platform has no free-memory probe (or the spec supplies no estimate),
+    the check is skipped rather than blocking a run that might work.
+    """
+    available = available_bytes()
+    estimate = getattr(spec, "required_memory_bytes", None)
+    if available is None or estimate is None:
+        return
+    required = estimate(duration)
+    if required > available:
+        raise AppError(INSUFFICIENT_MEMORY,
+                       required=f"{required / 1024 ** 3:.1f}",
+                       available=f"{available / 1024 ** 3:.1f}")
 
 
 def transcribe(path: Path, language: str, device: str, fp16: bool,
@@ -315,6 +335,7 @@ def run(args, report: Reporter, spec=None) -> None:
     report.emit("source", CLI_MESSAGES["source"].format(
                     name=src.name, duration=fmt_ts(duration)),
                 duration_sec=duration)
+    require_memory(spec, duration)
     report.emit("stage", CLI_MESSAGES["initializing"], stage="initializing")
 
     e2e, raw, device = transcribe(src, args.language, args.device,
