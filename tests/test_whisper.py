@@ -142,16 +142,18 @@ class WhisperLoadTests(unittest.TestCase):
                 whisper.load(Reporter(False, io.StringIO()), device="cpu", fp16=False)
 
 
-class FakeWhisperModel:
-    """Stands in for ``WhisperModel``: hands back a lazy segment generator."""
+class FakeBatchedPipeline:
+    """Stands in for ``BatchedInferencePipeline``: records the call, hands
+    back a lazy segment generator the way the real pipeline does."""
 
-    def __init__(self, segments):
+    def __init__(self, segments=(), info=None):
         self.segments = segments
+        self.info = info if info is not None else SimpleNamespace()
         self.calls = []
 
     def transcribe(self, audio, **kwargs):
         self.calls.append(kwargs)
-        return iter(self.segments), SimpleNamespace()
+        return iter(self.segments), self.info
 
 
 class WhisperProgressTests(unittest.TestCase):
@@ -168,18 +170,42 @@ class WhisperProgressTests(unittest.TestCase):
     def _events(stream):
         return [json.loads(line) for line in stream.getvalue().splitlines()]
 
+    @contextmanager
+    def _pipeline(self, segments=(), info=None):
+        """The batched pipeline collaborator: records kwargs, yields segments."""
+        pipeline = FakeBatchedPipeline(segments, info)
+        with patch("faster_whisper.transcribe.BatchedInferencePipeline",
+                   return_value=pipeline):
+            yield pipeline
+
+    def test_auto_language_reaches_the_pipeline_as_none(self):
+        # "auto" is a label for humans, not a language code: faster-whisper's
+        # tokenizer rejects it with ValueError. None means "detect the
+        # language", which is what the batched pipeline already does.
+        chunks = [{"start": 0, "end": 32000}]
+        produced = [SimpleNamespace(start=0.0, end=2.0)]
+        stream = io.StringIO()
+
+        with self._audio_layer(chunks), self._pipeline(produced) as pipeline:
+            whisper.transcribe_with_progress(
+                object(), Path("lecture.wav"), "auto", False,
+                Reporter(True, stream))
+
+        self.assertEqual(len(pipeline.calls), 1)
+        self.assertIsNone(pipeline.calls[0]["language"])
+
     def test_totals_come_from_vad_and_every_segment_reports_progress(self):
         # Two speech chunks, 0.0–2.0 s and 3.0–4.0 s: 3.0 s of speech in
         # total, with a two-second pause between them.
         chunks = [{"start": 0, "end": 32000}, {"start": 48000, "end": 64000}]
         produced = [SimpleNamespace(start=0.0, end=2.0),
                     SimpleNamespace(start=3.0, end=4.0)]
-        model = FakeWhisperModel(produced)
         stream = io.StringIO()
 
-        with self._audio_layer(chunks) as decode:
+        with self._audio_layer(chunks) as decode, self._pipeline(produced) \
+                as pipeline:
             result = whisper.transcribe_with_progress(
-                model, Path("lecture.wav"), "ru", False, Reporter(True, stream))
+                object(), Path("lecture.wav"), "ru", False, Reporter(True, stream))
 
         events = self._events(stream)
         self.assertEqual([event["event"] for event in events],
@@ -197,35 +223,34 @@ class WhisperProgressTests(unittest.TestCase):
         self.assertTrue(all("inference_elapsed_sec" in event
                             for event in events[1:]))
         decode.assert_called_once()
-        self.assertEqual(model.calls[0]["language"], "ru")
-        self.assertTrue(model.calls[0]["vad_filter"])
-        self.assertFalse(model.calls[0]["word_timestamps"])
+        self.assertEqual(pipeline.calls[0]["language"], "ru")
+        self.assertTrue(pipeline.calls[0]["vad_filter"])
+        self.assertFalse(pipeline.calls[0]["word_timestamps"])
         self.assertEqual(result.segments, produced)
 
     def test_word_timestamps_reach_the_model_and_the_json(self):
         words = [SimpleNamespace(start=0.0, end=0.4, text="Привет")]
         produced = [SimpleNamespace(start=0.0, end=2.0, text="Привет мир.",
                                     words=words)]
-        model = FakeWhisperModel(produced)
         stream = io.StringIO()
 
-        with self._audio_layer([{"start": 0, "end": 32000}]):
+        with self._audio_layer([{"start": 0, "end": 32000}]), \
+                self._pipeline(produced) as pipeline:
             result = whisper.transcribe_with_progress(
-                model, Path("lecture.wav"), "ru", True, Reporter(True, stream))
+                object(), Path("lecture.wav"), "ru", True, Reporter(True, stream))
 
-        self.assertTrue(model.calls[0]["word_timestamps"])
+        self.assertTrue(pipeline.calls[0]["word_timestamps"])
         dumped = segments_to_dicts(result.segments, [], include_words=True,
                                    include_raw=False)
         self.assertEqual(dumped[0]["words"],
                          [{"start": 0.0, "end": 0.4, "text": "Привет"}])
 
     def test_no_speech_reports_zero_totals_and_emits_no_progress(self):
-        model = FakeWhisperModel([])
         stream = io.StringIO()
 
-        with self._audio_layer([]):
+        with self._audio_layer([]), self._pipeline([]):
             result = whisper.transcribe_with_progress(
-                model, Path("lecture.wav"), "ru", False, Reporter(True, stream))
+                object(), Path("lecture.wav"), "ru", False, Reporter(True, stream))
 
         events = self._events(stream)
         self.assertEqual([event["event"] for event in events],
@@ -245,9 +270,9 @@ class WhisperProgressTests(unittest.TestCase):
                     for index in range(30)]
         stream = io.StringIO()
 
-        with self._audio_layer(chunks):
+        with self._audio_layer(chunks), self._pipeline(produced):
             whisper.transcribe_with_progress(
-                FakeWhisperModel(produced), Path("lecture.wav"), "ru", False,
+                object(), Path("lecture.wav"), "ru", False,
                 Reporter(True, stream))
 
         progress = [event for event in self._events(stream)

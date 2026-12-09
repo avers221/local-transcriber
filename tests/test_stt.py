@@ -500,10 +500,14 @@ class BackendDispatchTests(unittest.TestCase):
                                           text="Привет мир.", words=[])]
         stream = io.StringIO()
         model = Mock()
-        model.transcribe.return_value = (iter(produced), types.SimpleNamespace())
+        pipeline = Mock()
+        pipeline.transcribe.return_value = (iter(produced),
+                                            types.SimpleNamespace())
         with patch("huggingface_hub.hf_hub_download",
                    return_value="/cache/snapshots/rev/model.bin"), \
                 patch("faster_whisper.WhisperModel", return_value=model), \
+                patch("faster_whisper.transcribe.BatchedInferencePipeline",
+                      return_value=pipeline), \
                 patch("faster_whisper.audio.decode_audio",
                       return_value=[0.0] * 64000), \
                 patch("faster_whisper.vad.get_speech_timestamps",
@@ -519,7 +523,7 @@ class BackendDispatchTests(unittest.TestCase):
                                    include_raw=True)
         self.assertEqual(dumped[0]["text"], "Привет мир.")
         self.assertNotIn("raw_text", dumped[0])
-        self.assertTrue(model.transcribe.call_args.kwargs["vad_filter"])
+        self.assertTrue(pipeline.transcribe.call_args.kwargs["vad_filter"])
         events = [json.loads(line) for line in stream.getvalue().splitlines()]
         self.assertIn("model_loading",
                       [event["stage"] for event in events

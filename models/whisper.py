@@ -222,12 +222,17 @@ class TranscriptionResult:
 def transcribe_with_progress(model, path, language, words, report):
     """Decode once, take VAD totals, then report progress per segment.
 
-    The segment generator is the hook: unlike GigaAM there is nothing to
-    monkey-patch. Totals and counters are speech chunks — the unit GigaAM
+    Inference goes through faster-whisper's ``BatchedInferencePipeline``:
+    VAD inside the library, chunks of at most 30 seconds, decoded in
+    batches — the same shape as GigaAM's ``transcribe_longform``. A single
+    ``model.transcribe`` call would build the log-Mel spectrum of the whole
+    file in one pass (~42 MB per minute of audio), which OOM-kills long
+    recordings. Totals and counters are speech chunks — the unit GigaAM
     reports too — so segments that share a chunk cannot push the progress
     past its total and freeze the remaining updates.
     """
     from faster_whisper.audio import decode_audio
+    from faster_whisper.transcribe import BatchedInferencePipeline
     from faster_whisper.vad import get_speech_timestamps
 
     audio = decode_audio(str(path))
@@ -239,9 +244,14 @@ def transcribe_with_progress(model, path, language, words, report):
                 PROGRESS_MESSAGES["vad_complete"].format(count=total_segments),
                 total_segments=total_segments, total_audio_sec=total_audio_sec)
 
+    # "auto" is a label for humans, not a language code; faster-whisper's
+    # tokenizer raises ValueError on it. None means "detect the language",
+    # which the pipeline does once, on the first window.
+    if language == "auto":
+        language = None
     started_at = time.monotonic()
-    pending, _info = model.transcribe(audio, language=language, vad_filter=True,
-                                      word_timestamps=words)
+    pending, _info = BatchedInferencePipeline(model).transcribe(
+        audio, language=language, vad_filter=True, word_timestamps=words)
 
     # Progress is counted in speech chunks, the way GigaAM counts its own VAD
     # segments. Whisper can emit more segments than there are chunks, and a
